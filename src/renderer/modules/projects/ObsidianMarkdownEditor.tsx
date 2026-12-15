@@ -6,6 +6,7 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  ImagePlus,
   Italic,
   Link2,
   List,
@@ -64,6 +65,18 @@ function markdownToEditorHtml(md: string): string {
         i++;
       }
       out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      i++;
+      continue;
+    }
+
+    // Standalone Markdown image: ![alt](src)
+    const imgMatch = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgMatch) {
+      const alt = imgMatch[1] || 'imagem';
+      const src = imgMatch[2].trim();
+      out.push(
+        `<figure class="chronos-image-block" contenteditable="false" data-image-src="${src.replace(/"/g, '&quot;')}" data-image-alt="${escapeHtml(alt)}"><img src="${src.replace(/"/g, '&quot;')}" alt="${escapeHtml(alt)}" /><button type="button" class="chronos-image-remove" data-remove-img="true" title="Remover imagem">×</button></figure>`
+      );
       i++;
       continue;
     }
@@ -174,6 +187,11 @@ function editorHtmlToMarkdown(root: HTMLElement): string {
 
     if (tag === 'hr') {
       lines.push('---');
+    } else if (tag === 'figure' && el.dataset.imageSrc) {
+      const alt = el.dataset.imageAlt || 'imagem';
+      lines.push(`![${alt}](${el.dataset.imageSrc})`);
+    } else if (tag === 'img' && (el as HTMLImageElement).src) {
+      lines.push(`![imagem](${(el as HTMLImageElement).src})`);
     } else if (tag === 'h1') {
       lines.push(`# ${Array.from(el.childNodes).map(serializeInline).join('').trim()}`);
     } else if (tag === 'h2') {
@@ -211,6 +229,39 @@ function editorHtmlToMarkdown(root: HTMLElement): string {
   return lines.join('\n');
 }
 
+async function optimizeImageBlobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Falha ao ler imagem'));
+    reader.onload = () => {
+      const rawUrl = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => resolve(rawUrl);
+      img.onload = () => {
+        const MAX_WIDTH = 1400;
+        if (img.width <= MAX_WIDTH && blob.size <= 450_000) {
+          resolve(rawUrl);
+          return;
+        }
+        const scale = img.width > MAX_WIDTH ? MAX_WIDTH / img.width : 1;
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const webp = canvas.toDataURL('image/webp', 0.86);
+        resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png'));
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
 export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
   content,
   notes,
@@ -219,6 +270,7 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
   onWikiLinkClick,
 }) => {
   const editorRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadedNoteIdRef = useRef<string | null>(null);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
 
@@ -376,8 +428,84 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
     return row;
   };
 
+  const insertImageDataUrl = (dataUrl: string, alt = 'imagem') => {
+    const el = editorRef.current;
+    if (!el) return;
+    el.focus();
+
+    const figure = document.createElement('figure');
+    figure.className = 'chronos-image-block';
+    figure.contentEditable = 'false';
+    figure.dataset.imageSrc = dataUrl;
+    figure.dataset.imageAlt = alt;
+
+    const img = document.createElement('img');
+    img.src = dataUrl;
+    img.alt = alt;
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'chronos-image-remove';
+    removeBtn.dataset.removeImg = 'true';
+    removeBtn.title = 'Remover imagem';
+    removeBtn.textContent = '×';
+
+    figure.appendChild(img);
+    figure.appendChild(removeBtn);
+
+    const p = document.createElement('p');
+    p.innerHTML = '<br>';
+
+    const block = getCurrentBlockElement();
+    if (block) {
+      block.after(figure);
+      figure.after(p);
+    } else {
+      el.appendChild(figure);
+      el.appendChild(p);
+    }
+    placeCaretAtEnd(p);
+    syncMarkdown();
+  };
+
+  const handlePaste = async (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const items = Array.from(e.clipboardData?.items ?? []);
+    const imageItems = items.filter((item) => item.type.startsWith('image/'));
+    if (imageItems.length === 0) return;
+
+    e.preventDefault();
+    for (const item of imageItems) {
+      const file = item.getAsFile();
+      if (!file) continue;
+      const dataUrl = await optimizeImageBlobToDataUrl(file);
+      insertImageDataUrl(dataUrl, file.name || 'imagem-colada');
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    const files = Array.from(e.dataTransfer?.files ?? []).filter((f) =>
+      f.type.startsWith('image/')
+    );
+    if (files.length === 0) return;
+    e.preventDefault();
+    for (const file of files) {
+      const dataUrl = await optimizeImageBlobToDataUrl(file);
+      insertImageDataUrl(dataUrl, file.name || 'imagem');
+    }
+  };
+
   const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
+
+    // Remove pasted image button
+    if (target.dataset.removeImg === 'true') {
+      e.preventDefault();
+      e.stopPropagation();
+      const fig = target.closest('figure');
+      fig?.remove();
+      syncMarkdown();
+      return;
+    }
 
     // Interactive checkbox click
     if (target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'checkbox') {
@@ -582,6 +710,29 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         >
           <Code className="w-3.5 h-3.5" />
         </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => fileInputRef.current?.click()}
+          title="Inserir imagem (ou cole com Ctrl+V / arraste para a nota)"
+          className="px-2 py-1 rounded-md text-[11px] font-medium text-content-secondary hover:bg-surface-hover hover:text-content-primary inline-flex items-center gap-1"
+        >
+          <ImagePlus className="w-3.5 h-3.5" />
+          Imagem
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const dataUrl = await optimizeImageBlobToDataUrl(file);
+            insertImageDataUrl(dataUrl, file.name);
+            e.target.value = '';
+          }}
+        />
 
         <div className="relative">
           <button
@@ -633,8 +784,10 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
           suppressContentEditableWarning
           onInput={syncMarkdown}
           onKeyDown={handleKeyDown}
+          onPaste={(e) => void handlePaste(e)}
+          onDrop={(e) => void handleDrop(e)}
           onClick={handleEditorClick}
-          data-placeholder="Comece a escrever... Use # + Espaço para títulos, --- + Enter para divisão, - + Espaço para listas ou [] + Espaço para checklists."
+          data-placeholder="Comece a escrever... Use # + Espaço para títulos, --- + Enter para divisão, Ctrl+V para colar imagens ou [] + Espaço para checklists."
           className="chronos-prose max-w-3xl mx-auto min-h-[70vh] pb-24 select-text"
         />
       </div>

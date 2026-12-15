@@ -141,16 +141,17 @@ function restartAutoSyncTimer(): void {
 }
 
 function resolveAppIconPath(): string | undefined {
+  // Prefer PNG for Electron nativeImage (BrowserWindow/Tray), which always decodes cleanly on Windows
   const candidates = [
-    process.resourcesPath
-      ? path.join(process.resourcesPath, 'assets', 'icon.ico')
-      : '',
     process.resourcesPath
       ? path.join(process.resourcesPath, 'assets', 'icon.png')
       : '',
-    path.resolve(__dirname, '../../assets/icon.ico'),
     path.resolve(__dirname, '../../assets/icon.png'),
     path.resolve(__dirname, '../../dist/logo.png'),
+    process.resourcesPath
+      ? path.join(process.resourcesPath, 'assets', 'icon.ico')
+      : '',
+    path.resolve(__dirname, '../../assets/icon.ico'),
   ].filter(Boolean);
 
   for (const p of candidates) {
@@ -210,14 +211,14 @@ function createMainWindow(): BrowserWindow {
   const settings = storage.getSettings();
   applyNativeTheme(settings.theme);
 
-  const iconPath = resolveAppIconPath();
+  const appIcon = loadAppIcon();
   const win = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 960,
     minHeight: 640,
     title: 'Chronos Calendar',
-    icon: iconPath ?? loadAppIcon(),
+    icon: appIcon.isEmpty() ? undefined : appIcon,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0f19' : '#ffffff',
     autoHideMenuBar: true,
     webPreferences: {

@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   FilePlus2,
   FileText,
   FolderKanban,
@@ -9,7 +11,9 @@ import {
   GitBranch,
   Network,
   Pencil,
+  Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import type { ProjectFolder, ProjectNote, ProjectsState } from '@shared/types';
 import {
@@ -36,6 +40,7 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
   onChangeState,
 }) => {
   const [stage, setStage] = useState<ActiveStage>({ type: 'projects-graph' });
+  const [treeSearch, setTreeSearch] = useState('');
   const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>(() => {
     const map: Record<string, boolean> = {};
     for (const p of state.projects) map[p.id] = true;
@@ -499,13 +504,74 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
     setStage({ type: 'note-editor', noteId: created.id });
   };
 
+  const collapseAllProjects = () => {
+    setExpandedProjects({});
+  };
+
+  const expandAllProjects = () => {
+    const map: Record<string, boolean> = {};
+    for (const p of state.projects) map[p.id] = true;
+    setExpandedProjects(map);
+  };
+
+  // Search filtering for projects, subprojects, and notes (ignoring base64 image payloads)
+  const searchFilter = useMemo(() => {
+    const q = treeSearch.trim().toLowerCase();
+    if (!q) return null;
+
+    const matchedNotes = new Set<string>();
+    const directMatchedProjects = new Set<string>();
+    const visibleProjects = new Set<string>();
+
+    const markAncestors = (projectId: string) => {
+      let curId: string | null | undefined = projectId;
+      let guard = 0;
+      while (curId && guard < 12) {
+        visibleProjects.add(curId);
+        curId = projectMap.get(curId)?.parentProjectId;
+        guard++;
+      }
+    };
+
+    for (const p of state.projects) {
+      if (
+        p.name.toLowerCase().includes(q) ||
+        p.description.toLowerCase().includes(q)
+      ) {
+        directMatchedProjects.add(p.id);
+        markAncestors(p.id);
+      }
+    }
+
+    for (const n of state.notes) {
+      const textWithoutBase64 = n.content.replace(/\(data:image\/[^)]+\)/g, '');
+      if (
+        n.title.toLowerCase().includes(q) ||
+        textWithoutBase64.toLowerCase().includes(q)
+      ) {
+        matchedNotes.add(n.id);
+        markAncestors(n.projectId);
+      }
+    }
+
+    return { q, matchedNotes, directMatchedProjects, visibleProjects };
+  }, [treeSearch, state.projects, state.notes, projectMap]);
+
   // Recursive Tree Renderer for Projects & Subprojects
   const renderProjectBranch = (proj: ProjectFolder, depth = 0): React.ReactNode => {
-    const expanded = Boolean(expandedProjects[proj.id]);
+    if (searchFilter && !searchFilter.visibleProjects.has(proj.id)) {
+      return null;
+    }
+
+    const expanded = searchFilter ? true : Boolean(expandedProjects[proj.id]);
     const childrenProjects = state.projects.filter(
       (p) => (p.parentProjectId ?? null) === proj.id
     );
-    const projNotes = state.notes.filter((n) => n.projectId === proj.id);
+    const allProjNotes = state.notes.filter((n) => n.projectId === proj.id);
+    const projNotes =
+      searchFilter && !searchFilter.directMatchedProjects.has(proj.id)
+        ? allProjNotes.filter((n) => searchFilter.matchedNotes.has(n.id))
+        : allProjNotes;
 
     return (
       <div key={proj.id} className="space-y-0.5">
@@ -667,17 +733,61 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
             <FolderPlus className="w-4 h-4" />
             Novo Projeto
           </button>
+
+          {/* Search Projects & Notes */}
+          <div className="relative pt-1">
+            <Search className="w-3.5 h-3.5 text-content-muted absolute left-2.5 top-[13px] pointer-events-none" />
+            <input
+              type="text"
+              value={treeSearch}
+              onChange={(e) => setTreeSearch(e.target.value)}
+              placeholder="Pesquisar projeto ou folha..."
+              className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-surface-subtle border border-line-subtle text-xs text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent"
+            />
+            {treeSearch && (
+              <button
+                type="button"
+                onClick={() => setTreeSearch('')}
+                title="Limpar pesquisa"
+                className="absolute right-2 top-[11px] text-content-muted hover:text-content-primary"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Recursive Tree of Projects, Subprojects & Folhas */}
         <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
           <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-content-muted flex items-center justify-between">
             <span>Árvore de Projetos ({state.projects.length})</span>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={collapseAllProjects}
+                title="Minimizar (recolher) todos os projetos abertos"
+                className="p-1 rounded hover:bg-surface-hover hover:text-content-primary transition-colors"
+              >
+                <ChevronsDownUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={expandAllProjects}
+                title="Expandir todos os projetos"
+                className="p-1 rounded hover:bg-surface-hover hover:text-content-primary transition-colors"
+              >
+                <ChevronsUpDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {rootProjects.length === 0 ? (
             <p className="text-xs text-content-muted px-2 py-4">
               Crie um projeto para começar a organizar subprojetos e folhas.
+            </p>
+          ) : searchFilter && searchFilter.visibleProjects.size === 0 ? (
+            <p className="text-xs text-content-muted px-2 py-4">
+              Nenhum projeto ou folha encontrado para "{treeSearch}".
             </p>
           ) : (
             rootProjects.map((proj) => renderProjectBranch(proj, 0))

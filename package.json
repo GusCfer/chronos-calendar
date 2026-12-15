@@ -1,6 +1,6 @@
 {
   "name": "chronos-calendar",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Calendário desktop modular com sincronização Google Calendar, temas claro/escuro e notificações nativas.",
   "main": "dist-electron/main/index.js",
   "author": "Chronos",
@@ -29,6 +29,7 @@
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
     "postcss": "^8.4.49",
+    "rcedit": "^5.0.2",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
@@ -37,6 +38,7 @@
   "build": {
     "appId": "com.chronos.calendar",
     "productName": "Chronos Calendar",
+    "afterPack": "scripts/embed-icon.js",
     "directories": {
       "output": "release"
     },

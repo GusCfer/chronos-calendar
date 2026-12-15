@@ -208,3 +208,47 @@ body,
   color: var(--text-muted);
 }
 
+.chronos-prose .chronos-image-block {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  margin: 0.75rem 0;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-subtle);
+}
+
+.chronos-prose .chronos-image-block img {
+  display: block;
+  max-width: 100%;
+  max-height: 520px;
+  height: auto;
+  object-fit: contain;
+}
+
+.chronos-prose .chronos-image-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #ffffff;
+  font-size: 15px;
+  line-height: 1;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms ease, background 150ms ease;
+}
+
+.chronos-prose .chronos-image-block:hover .chronos-image-remove {
+  opacity: 1;
+}
+
+.chronos-prose .chronos-image-remove:hover {
+  background: #e11d48;
+}
+
