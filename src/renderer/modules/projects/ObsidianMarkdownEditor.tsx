@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bold,
   CheckSquare,
@@ -9,8 +9,10 @@ import {
   Italic,
   Link2,
   List,
+  ListOrdered,
   Minus,
   Quote,
+  Type,
 } from 'lucide-react';
 import type { ProjectNote } from '@shared/types';
 
@@ -22,103 +24,191 @@ interface ObsidianMarkdownEditorProps {
   onWikiLinkClick: (targetTitle: string) => void;
 }
 
-function renderInlineRich(
-  text: string,
-  existingTitles: Set<string>,
-  onWikiLinkClick: (target: string) => void
-): React.ReactNode[] {
-  const regex =
-    /(\[\[[^[\]]+?\]\]|`[^`]+`|\*\*[^*]+?\*\*|\*[^*]+?\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
-  const parts: React.ReactNode[] = [];
-  let last = 0;
-  let m: RegExpExecArray | null;
-  let idx = 0;
-
-  while ((m = regex.exec(text)) !== null) {
-    if (m.index > last) parts.push(text.slice(last, m.index));
-    const tok = m[0];
-    idx++;
-
-    if (tok.startsWith('[[')) {
-      const inner = tok.slice(2, -2);
-      const [rawTarget, rawAlias] = inner.split('|');
-      const target = rawTarget.trim();
-      const label = (rawAlias ?? rawTarget).trim();
-      const exists = existingTitles.has(target.toLowerCase());
-      parts.push(
-        <button
-          key={`wl-${idx}`}
-          type="button"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onWikiLinkClick(target);
-          }}
-          className={`inline-flex items-center px-1.5 py-0.5 mx-0.5 rounded-md text-xs font-semibold transition-colors align-baseline ${
-            exists
-              ? 'bg-accent-soft text-accent hover:brightness-95 dark:hover:brightness-110'
-              : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-dashed border-amber-500/40'
-          }`}
-        >
-          {label}
-        </button>
-      );
-    } else if (tok.startsWith('`')) {
-      parts.push(
-        <code
-          key={`cd-${idx}`}
-          className="px-1.5 py-0.5 rounded bg-surface-hover text-accent font-mono text-[12px]"
-        >
-          {tok.slice(1, -1)}
-        </code>
-      );
-    } else if (tok.startsWith('**')) {
-      parts.push(
-        <strong key={`b-${idx}`} className="font-bold text-content-primary">
-          {tok.slice(2, -2)}
-        </strong>
-      );
-    } else if (tok.startsWith('*')) {
-      parts.push(
-        <em key={`i-${idx}`} className="italic">
-          {tok.slice(1, -1)}
-        </em>
-      );
-    } else if (tok.startsWith('[')) {
-      const lm = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
-      if (lm) {
-        parts.push(
-          <a
-            key={`a-${idx}`}
-            href={lm[2]}
-            target="_blank"
-            rel="noreferrer"
-            onMouseDown={(e) => e.stopPropagation()}
-            className="text-accent underline hover:opacity-80"
-          >
-            {lm[1]}
-          </a>
-        );
-      } else {
-        parts.push(tok);
-      }
-    }
-    last = m.index + tok.length;
-  }
-
-  if (last < text.length) parts.push(text.slice(last));
-  return parts;
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
-function getLineTypographyClass(line: string): string {
-  if (/^#\s/.test(line)) return 'text-2xl font-bold text-content-primary leading-snug';
-  if (/^##\s/.test(line)) return 'text-xl font-bold text-content-primary leading-snug';
-  if (/^###\s/.test(line)) return 'text-base font-bold text-content-primary leading-snug';
-  if (/^####\s/.test(line))
-    return 'text-xs font-bold uppercase tracking-wider text-content-secondary';
-  if (/^>\s?/.test(line)) return 'text-sm italic text-content-secondary';
-  if (/^```/.test(line.trim())) return 'text-xs font-mono text-accent';
-  return 'text-sm text-content-primary leading-relaxed';
+function inlineMdToHtml(text: string): string {
+  let html = escapeHtml(text);
+  // [[Wiki-Links]]
+  html = html.replace(/\[\[([^[\]]+?)\]\]/g, (_m, inner: string) => {
+    const target = inner.split('|')[0].trim();
+    return `<span class="chronos-wikilink" data-wikilink="${target.replace(/"/g, '&quot;')}">[[${inner}]]</span>`;
+  });
+  // `inline code`
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  // **bold**
+  html = html.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
+  // *italic*
+  html = html.replace(/\*([^*]+?)\*/g, '<em>$1</em>');
+  return html;
+}
+
+function markdownToEditorHtml(md: string): string {
+  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  const out: string[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    // Fenced code block
+    if (line.trim().startsWith('```')) {
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      i++;
+      continue;
+    }
+
+    // Horizontal divider
+    if (/^(\-{3,}|\*{3,})$/.test(line.trim())) {
+      out.push('<hr />');
+      i++;
+      continue;
+    }
+
+    // Headings
+    const hMatch = line.match(/^(#{1,3})\s+(.*)$/);
+    if (hMatch) {
+      const lvl = hMatch[1].length;
+      out.push(`<h${lvl}>${inlineMdToHtml(hMatch[2]) || '<br>'}</h${lvl}>`);
+      i++;
+      continue;
+    }
+
+    // Blockquote
+    if (/^>\s?/.test(line)) {
+      out.push(`<blockquote>${inlineMdToHtml(line.replace(/^>\s?/, '')) || '<br>'}</blockquote>`);
+      i++;
+      continue;
+    }
+
+    // Checklist item
+    const chkMatch = line.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
+    if (chkMatch) {
+      const checked = chkMatch[1].toLowerCase() === 'x';
+      out.push(
+        `<div class="chronos-todo-row" data-todo="true" data-checked="${checked}"><input type="checkbox" contenteditable="false" ${checked ? 'checked' : ''} /><span class="chronos-todo-text">${inlineMdToHtml(chkMatch[2]) || '<br>'}</span></div>`
+      );
+      i++;
+      continue;
+    }
+
+    // Bullet list group
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i]) && !/^\s*[-*]\s+\[[ xX]\]/.test(lines[i])) {
+        items.push(`<li>${inlineMdToHtml(lines[i].replace(/^\s*[-*]\s+/, ''))}</li>`);
+        i++;
+      }
+      out.push(`<ul>${items.join('')}</ul>`);
+      continue;
+    }
+
+    // Numbered list group
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        items.push(`<li>${inlineMdToHtml(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`);
+        i++;
+      }
+      out.push(`<ol>${items.join('')}</ol>`);
+      continue;
+    }
+
+    // Empty line or paragraph
+    if (!line.trim()) {
+      out.push('<p><br></p>');
+    } else {
+      out.push(`<p>${inlineMdToHtml(line)}</p>`);
+    }
+    i++;
+  }
+
+  return out.length > 0 ? out.join('') : '<p><br></p>';
+}
+
+function serializeInline(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return (node.textContent ?? '').replace(/\u00A0/g, ' ');
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return '';
+  const el = node as HTMLElement;
+  const tag = el.tagName.toLowerCase();
+
+  if (tag === 'br') return '';
+  if (el.dataset.wikilink) {
+    const raw = (el.textContent ?? '').trim();
+    return raw.startsWith('[[') && raw.endsWith(']]')
+      ? raw
+      : `[[${el.dataset.wikilink}]]`;
+  }
+
+  const inner = Array.from(el.childNodes).map(serializeInline).join('');
+  if (tag === 'strong' || tag === 'b') return inner ? `**${inner}**` : '';
+  if (tag === 'em' || tag === 'i') return inner ? `*${inner}*` : '';
+  if (tag === 'code') return inner ? `\`${inner}\`` : '';
+  return inner;
+}
+
+function editorHtmlToMarkdown(root: HTMLElement): string {
+  const lines: string[] = [];
+
+  for (const child of Array.from(root.childNodes)) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      const t = (child.textContent ?? '').trim();
+      if (t) lines.push(t);
+      continue;
+    }
+    if (child.nodeType !== Node.ELEMENT_NODE) continue;
+    const el = child as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+
+    if (tag === 'hr') {
+      lines.push('---');
+    } else if (tag === 'h1') {
+      lines.push(`# ${Array.from(el.childNodes).map(serializeInline).join('').trim()}`);
+    } else if (tag === 'h2') {
+      lines.push(`## ${Array.from(el.childNodes).map(serializeInline).join('').trim()}`);
+    } else if (tag === 'h3') {
+      lines.push(`### ${Array.from(el.childNodes).map(serializeInline).join('').trim()}`);
+    } else if (tag === 'blockquote') {
+      lines.push(`> ${Array.from(el.childNodes).map(serializeInline).join('').trim()}`);
+    } else if (tag === 'pre') {
+      lines.push('```');
+      lines.push((el.textContent ?? '').replace(/\n$/, ''));
+      lines.push('```');
+    } else if (tag === 'ul') {
+      for (const li of Array.from(el.children)) {
+        lines.push(`- ${Array.from(li.childNodes).map(serializeInline).join('').trim()}`);
+      }
+    } else if (tag === 'ol') {
+      Array.from(el.children).forEach((li, idx) => {
+        lines.push(
+          `${idx + 1}. ${Array.from(li.childNodes).map(serializeInline).join('').trim()}`
+        );
+      });
+    } else if (el.dataset.todo === 'true') {
+      const checked = el.dataset.checked === 'true';
+      const textEl = el.querySelector('.chronos-todo-text');
+      const txt = textEl
+        ? Array.from(textEl.childNodes).map(serializeInline).join('').trim()
+        : Array.from(el.childNodes).map(serializeInline).join('').trim();
+      lines.push(`- [${checked ? 'x' : ' '}] ${txt}`);
+    } else {
+      lines.push(Array.from(el.childNodes).map(serializeInline).join(''));
+    }
+  }
+
+  return lines.join('\n');
 }
 
 export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
@@ -128,230 +218,269 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
   onChange,
   onWikiLinkClick,
 }) => {
-  const lines = useMemo(() => {
-    const split = content.replace(/\r\n/g, '\n').split('\n');
-    return split.length === 0 ? [''] : split;
-  }, [content]);
+  const editorRef = useRef<HTMLDivElement | null>(null);
+  const loadedNoteIdRef = useRef<string | null>(null);
+  const [linkMenuOpen, setLinkMenuOpen] = useState(false);
 
-  const [activeLine, setActiveLine] = useState<number | null>(null);
-  const inputRef = useRef<HTMLTextAreaElement | null>(null);
-
-  const existingTitles = useMemo(
-    () => new Set(notes.map((n) => n.title.trim().toLowerCase())),
-    [notes]
-  );
-
-  // Track which lines are inside fenced ``` code blocks
-  const codeBlockLines = useMemo(() => {
-    const inside = new Set<number>();
-    let inFence = false;
-    lines.forEach((line, idx) => {
-      if (line.trim().startsWith('```')) {
-        inside.add(idx);
-        inFence = !inFence;
-      } else if (inFence) {
-        inside.add(idx);
-      }
-    });
-    return inside;
-  }, [lines]);
-
-  // Focus & auto-grow active line textarea
+  // Only hydrate DOM when switching notes (prevents cursor jumps while typing!)
   useEffect(() => {
-    if (activeLine === null) return;
-    const el = inputRef.current;
+    const el = editorRef.current;
     if (!el) return;
-    el.focus();
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, [activeLine, lines[activeLine ?? 0]]);
+    if (loadedNoteIdRef.current !== currentNoteId) {
+      el.innerHTML = markdownToEditorHtml(content);
+      loadedNoteIdRef.current = currentNoteId;
+    }
+  }, [currentNoteId, content]);
 
-  const commitLines = (nextLines: string[]) => {
-    onChange(nextLines.join('\n'));
+  const syncMarkdown = () => {
+    const el = editorRef.current;
+    if (!el) return;
+    onChange(editorHtmlToMarkdown(el));
   };
 
-  const updateLine = (index: number, value: string) => {
-    const next = [...lines];
-    // Handle multi-line paste gracefully
-    if (value.includes('\n')) {
-      const pasted = value.replace(/\r\n/g, '\n').split('\n');
-      next.splice(index, 1, ...pasted);
-      commitLines(next);
-      setActiveLine(index + pasted.length - 1);
+  const getCurrentBlockElement = (): HTMLElement | null => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !editorRef.current) return null;
+    let node: Node | null = sel.anchorNode;
+    while (node && node !== editorRef.current) {
+      if (node.parentNode === editorRef.current && node.nodeType === Node.ELEMENT_NODE) {
+        return node as HTMLElement;
+      }
+      node = node.parentNode;
+    }
+    return null;
+  };
+
+  const placeCaretAtEnd = (el: HTMLElement) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  };
+
+  const replaceBlockWith = (oldBlock: HTMLElement, newEl: HTMLElement) => {
+    oldBlock.replaceWith(newEl);
+    placeCaretAtEnd(newEl);
+    syncMarkdown();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const block = getCurrentBlockElement();
+
+    // Instant Markdown shortcuts on Space (# , ## , ### , > , - , 1. , [] )
+    if (e.key === ' ' && block) {
+      const raw = (block.textContent ?? '').replace(/\u00A0/g, ' ');
+      if (raw === '#' || raw === '##' || raw === '###') {
+        e.preventDefault();
+        const tag = raw.length === 1 ? 'h1' : raw.length === 2 ? 'h2' : 'h3';
+        const h = document.createElement(tag);
+        h.innerHTML = '<br>';
+        replaceBlockWith(block, h);
+        return;
+      }
+      if (raw === '>') {
+        e.preventDefault();
+        const bq = document.createElement('blockquote');
+        bq.innerHTML = '<br>';
+        replaceBlockWith(block, bq);
+        return;
+      }
+      if (raw === '-' || raw === '*') {
+        e.preventDefault();
+        const ul = document.createElement('ul');
+        const li = document.createElement('li');
+        li.innerHTML = '<br>';
+        ul.appendChild(li);
+        block.replaceWith(ul);
+        placeCaretAtEnd(li);
+        syncMarkdown();
+        return;
+      }
+      if (raw === '1.') {
+        e.preventDefault();
+        const ol = document.createElement('ol');
+        const li = document.createElement('li');
+        li.innerHTML = '<br>';
+        ol.appendChild(li);
+        block.replaceWith(ol);
+        placeCaretAtEnd(li);
+        syncMarkdown();
+        return;
+      }
+      if (raw === '[]' || raw === '[ ]' || raw === '- [ ]') {
+        e.preventDefault();
+        const row = createTodoRowElement('', false);
+        block.replaceWith(row);
+        const span = row.querySelector('.chronos-todo-text') as HTMLElement;
+        placeCaretAtEnd(span);
+        syncMarkdown();
+        return;
+      }
+    }
+
+    // Instant horizontal divider on `---` + Enter, or smooth Enter inside headings/todos
+    if (e.key === 'Enter' && !e.shiftKey && block) {
+      const raw = (block.textContent ?? '').trim();
+      if (raw === '---' || raw === '***') {
+        e.preventDefault();
+        const hr = document.createElement('hr');
+        const p = document.createElement('p');
+        p.innerHTML = '<br>';
+        block.replaceWith(hr);
+        hr.after(p);
+        placeCaretAtEnd(p);
+        syncMarkdown();
+        return;
+      }
+
+      if (block.dataset.todo === 'true') {
+        e.preventDefault();
+        const textSpan = block.querySelector('.chronos-todo-text');
+        const txt = (textSpan?.textContent ?? '').trim();
+        if (!txt) {
+          // Empty todo -> exit to regular paragraph
+          const p = document.createElement('p');
+          p.innerHTML = '<br>';
+          replaceBlockWith(block, p);
+          return;
+        }
+        const nextRow = createTodoRowElement('', false);
+        block.after(nextRow);
+        const nextSpan = nextRow.querySelector('.chronos-todo-text') as HTMLElement;
+        placeCaretAtEnd(nextSpan);
+        syncMarkdown();
+        return;
+      }
+    }
+  };
+
+  const createTodoRowElement = (text: string, checked: boolean): HTMLDivElement => {
+    const row = document.createElement('div');
+    row.className = 'chronos-todo-row';
+    row.dataset.todo = 'true';
+    row.dataset.checked = String(checked);
+
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.contentEditable = 'false';
+    cb.checked = checked;
+
+    const span = document.createElement('span');
+    span.className = 'chronos-todo-text';
+    span.innerHTML = text ? escapeHtml(text) : '<br>';
+
+    row.appendChild(cb);
+    row.appendChild(span);
+    return row;
+  };
+
+  const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+
+    // Interactive checkbox click
+    if (target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'checkbox') {
+      const row = target.closest('.chronos-todo-row') as HTMLElement | null;
+      if (row) {
+        row.dataset.checked = String((target as HTMLInputElement).checked);
+        syncMarkdown();
+      }
       return;
     }
-    next[index] = value;
-    commitLines(next);
-  };
 
-  const toggleCheckboxAtLine = (index: number) => {
-    const line = lines[index];
-    if (!line) return;
-    const next = [...lines];
-    if (/^\s*[-*]\s+\[\s\]\s/.test(line)) {
-      next[index] = line.replace(/\[\s\]/, '[x]');
-    } else if (/^\s*[-*]\s+\[[xX]\]\s/.test(line)) {
-      next[index] = line.replace(/\[[xX]\]/, '[ ]');
-    }
-    commitLines(next);
-  };
-
-  const handleLineKeyDown = (
-    index: number,
-    e: React.KeyboardEvent<HTMLTextAreaElement>
-  ) => {
-    const line = lines[index] ?? '';
-    const cursor = e.currentTarget.selectionStart ?? 0;
-
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // Wiki-Link click
+    const wikiEl = target.closest('[data-wikilink]') as HTMLElement | null;
+    if (wikiEl?.dataset.wikilink) {
       e.preventDefault();
-      const before = line.slice(0, cursor);
-      const after = line.slice(cursor);
-
-      // Smart list continuation (Obsidian behavior)
-      let continuation = '';
-      if (/^\s*[-*]\s+\[[ xX]\]\s+/.test(before)) {
-        if (before.replace(/^\s*[-*]\s+\[[ xX]\]\s+/, '').trim() === '') {
-          // Empty checklist item -> exit list
-          const next = [...lines];
-          next[index] = '';
-          commitLines(next);
-          return;
-        }
-        continuation = '- [ ] ';
-      } else if (/^\s*[-*]\s+/.test(before)) {
-        if (before.replace(/^\s*[-*]\s+/, '').trim() === '') {
-          const next = [...lines];
-          next[index] = '';
-          commitLines(next);
-          return;
-        }
-        continuation = '- ';
-      } else if (/^\s*(\d+)\.\s+/.test(before)) {
-        const m = before.match(/^\s*(\d+)\.\s+/);
-        if (m && before.slice(m[0].length).trim() === '') {
-          const next = [...lines];
-          next[index] = '';
-          commitLines(next);
-          return;
-        }
-        continuation = `${(m ? Number(m[1]) : 1) + 1}. `;
-      } else if (/^>\s+/.test(before)) {
-        if (before.replace(/^>\s+/, '').trim() === '') {
-          const next = [...lines];
-          next[index] = '';
-          commitLines(next);
-          return;
-        }
-        continuation = '> ';
-      }
-
-      const next = [...lines];
-      next.splice(index, 1, before, `${continuation}${after}`);
-      commitLines(next);
-      setActiveLine(index + 1);
-      requestAnimationFrame(() => {
-        if (inputRef.current) {
-          inputRef.current.selectionStart = continuation.length;
-          inputRef.current.selectionEnd = continuation.length;
-        }
-      });
-    } else if (e.key === 'Backspace' && cursor === 0 && index > 0) {
-      if (e.currentTarget.selectionEnd === 0) {
-        e.preventDefault();
-        const prevLine = lines[index - 1];
-        const next = [...lines];
-        next.splice(index - 1, 2, `${prevLine}${line}`);
-        commitLines(next);
-        setActiveLine(index - 1);
-        requestAnimationFrame(() => {
-          if (inputRef.current) {
-            inputRef.current.selectionStart = prevLine.length;
-            inputRef.current.selectionEnd = prevLine.length;
-          }
-        });
-      }
-    } else if (e.key === 'ArrowUp' && index > 0) {
-      e.preventDefault();
-      setActiveLine(index - 1);
-    } else if (e.key === 'ArrowDown' && index < lines.length - 1) {
-      e.preventDefault();
-      setActiveLine(index + 1);
-    } else if (e.key === 'Escape') {
-      setActiveLine(null);
+      onWikiLinkClick(wikiEl.dataset.wikilink);
     }
   };
 
-  // Quick Formatting Toolbar actions (instant live formatting on current or last line)
-  const applyLinePrefix = (prefix: string) => {
-    const idx = activeLine !== null ? activeLine : lines.length - 1;
-    const next = [...lines];
-    const current = next[idx] ?? '';
-    const cleaned = current.replace(/^(#{1,4}\s+|[-*]\s+\[[ xX]\]\s+|[-*]\s+|>\s+)/, '');
-    next[idx] = `${prefix}${cleaned}`;
-    commitLines(next);
-    setActiveLine(idx);
+  // Toolbar helpers
+  const execFormat = (cmd: string, value?: string) => {
+    editorRef.current?.focus();
+    document.execCommand(cmd, false, value);
+    syncMarkdown();
   };
 
-  const insertBlockBelow = (blockLines: string[]) => {
-    const idx = activeLine !== null ? activeLine : lines.length - 1;
-    const next = [...lines];
-    next.splice(idx + 1, 0, ...blockLines);
-    commitLines(next);
-    setActiveLine(idx + blockLines.length);
-  };
-
-  const wrapSelectionOrAppend = (before: string, after: string, placeholder: string) => {
-    const idx = activeLine !== null ? activeLine : lines.length - 1;
-    const el = inputRef.current;
-    const next = [...lines];
-    const current = next[idx] ?? '';
-    if (el && activeLine === idx && el.selectionStart !== el.selectionEnd) {
-      const s = el.selectionStart;
-      const end = el.selectionEnd;
-      next[idx] =
-        current.slice(0, s) + before + current.slice(s, end) + after + current.slice(end);
+  const insertDivider = () => {
+    editorRef.current?.focus();
+    const block = getCurrentBlockElement();
+    const hr = document.createElement('hr');
+    const p = document.createElement('p');
+    p.innerHTML = '<br>';
+    if (block) {
+      block.after(hr);
+      hr.after(p);
     } else {
-      const sep = current.length === 0 || current.endsWith(' ') ? '' : ' ';
-      next[idx] = `${current}${sep}${before}${placeholder}${after}`;
+      editorRef.current?.appendChild(hr);
+      editorRef.current?.appendChild(p);
     }
-    commitLines(next);
-    setActiveLine(idx);
+    placeCaretAtEnd(p);
+    syncMarkdown();
   };
 
-  // Autocomplete when active line ends with `[[query`
-  const wikiAutocomplete = useMemo(() => {
-    if (activeLine === null) return null;
-    const line = lines[activeLine] ?? '';
-    const m = line.match(/\[\[([^[\]]*)$/);
-    if (!m) return null;
-    const query = m[1].toLowerCase();
-    const matches = notes
-      .filter(
-        (n) =>
-          n.id !== currentNoteId &&
-          n.title.toLowerCase().includes(query)
-      )
-      .slice(0, 6);
-    return { query, matches };
-  }, [activeLine, lines, notes, currentNoteId]);
+  const insertChecklist = () => {
+    editorRef.current?.focus();
+    const block = getCurrentBlockElement();
+    const row = createTodoRowElement('', false);
+    if (block) {
+      block.after(row);
+    } else {
+      editorRef.current?.appendChild(row);
+    }
+    const span = row.querySelector('.chronos-todo-text') as HTMLElement;
+    placeCaretAtEnd(span);
+    syncMarkdown();
+  };
 
-  const completeWikiLink = (title: string) => {
-    if (activeLine === null) return;
-    const line = lines[activeLine] ?? '';
-    const replaced = line.replace(/\[\[([^[\]]*)$/, `[[${title}]]`);
-    updateLine(activeLine, replaced);
+  const insertCodeBlock = () => {
+    editorRef.current?.focus();
+    const block = getCurrentBlockElement();
+    const pre = document.createElement('pre');
+    const code = document.createElement('code');
+    code.textContent = '// código aqui';
+    pre.appendChild(code);
+    const p = document.createElement('p');
+    p.innerHTML = '<br>';
+    if (block) {
+      block.after(pre);
+      pre.after(p);
+    } else {
+      editorRef.current?.appendChild(pre);
+      editorRef.current?.appendChild(p);
+    }
+    placeCaretAtEnd(code);
+    syncMarkdown();
+  };
+
+  const insertWikiLink = (title: string) => {
+    editorRef.current?.focus();
+    const spanHtml = `&nbsp;<span class="chronos-wikilink" data-wikilink="${title.replace(/"/g, '&quot;')}">[[${escapeHtml(title)}]]</span>&nbsp;`;
+    document.execCommand('insertHTML', false, spanHtml);
+    setLinkMenuOpen(false);
+    syncMarkdown();
   };
 
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden bg-surface-base">
-      {/* Compact Obsidian Formatting Bar */}
-      <div className="px-4 py-1.5 border-b border-line-subtle bg-surface-subtle/40 flex items-center gap-1 flex-wrap shrink-0">
+      {/* Sleek Single-Bar Obsidian Formatting Toolbar */}
+      <div className="px-5 py-2 border-b border-line-subtle bg-surface-subtle/40 flex items-center gap-1 flex-wrap shrink-0 relative">
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => applyLinePrefix('# ')}
-          title="Título 1 (# )"
+          onClick={() => execFormat('formatBlock', 'p')}
+          title="Texto normal"
+          className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
+        >
+          <Type className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => execFormat('formatBlock', 'h1')}
+          title="Título 1 (ou digite # + Espaço)"
           className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
         >
           <Heading1 className="w-3.5 h-3.5" />
@@ -359,8 +488,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => applyLinePrefix('## ')}
-          title="Título 2 (## )"
+          onClick={() => execFormat('formatBlock', 'h2')}
+          title="Título 2 (ou digite ## + Espaço)"
           className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
         >
           <Heading2 className="w-3.5 h-3.5" />
@@ -368,8 +497,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => applyLinePrefix('### ')}
-          title="Título 3 (### )"
+          onClick={() => execFormat('formatBlock', 'h3')}
+          title="Título 3 (ou digite ### + Espaço)"
           className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
         >
           <Heading3 className="w-3.5 h-3.5" />
@@ -380,8 +509,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => wrapSelectionOrAppend('**', '**', 'negrito')}
-          title="Negrito (**texto**)"
+          onClick={() => execFormat('bold')}
+          title="Negrito (Ctrl+B)"
           className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
         >
           <Bold className="w-3.5 h-3.5" />
@@ -389,8 +518,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => wrapSelectionOrAppend('*', '*', 'itálico')}
-          title="Itálico (*texto*)"
+          onClick={() => execFormat('italic')}
+          title="Itálico (Ctrl+I)"
           className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
         >
           <Italic className="w-3.5 h-3.5" />
@@ -398,8 +527,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => applyLinePrefix('- ')}
-          title="Lista (- )"
+          onClick={() => execFormat('insertUnorderedList')}
+          title="Lista (ou digite - + Espaço)"
           className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
         >
           <List className="w-3.5 h-3.5" />
@@ -407,8 +536,17 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => applyLinePrefix('- [ ] ')}
-          title="Checklist (- [ ] )"
+          onClick={() => execFormat('insertOrderedList')}
+          title="Lista numerada (ou digite 1. + Espaço)"
+          className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
+        >
+          <ListOrdered className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={insertChecklist}
+          title="Checklist (ou digite [] + Espaço)"
           className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
         >
           <CheckSquare className="w-3.5 h-3.5" />
@@ -416,8 +554,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => applyLinePrefix('> ')}
-          title="Citação (> )"
+          onClick={() => execFormat('formatBlock', 'blockquote')}
+          title="Citação (ou digite > + Espaço)"
           className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
         >
           <Quote className="w-3.5 h-3.5" />
@@ -428,8 +566,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => insertBlockBelow(['---', ''])}
-          title="Inserir divisão horizontal (---)"
+          onClick={insertDivider}
+          title="Divisão horizontal (ou digite --- + Enter)"
           className="px-2 py-1 rounded-md text-[11px] font-medium text-content-secondary hover:bg-surface-hover hover:text-content-primary inline-flex items-center gap-1"
         >
           <Minus className="w-3.5 h-3.5" />
@@ -438,257 +576,67 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => insertBlockBelow(['```', '', '```'])}
+          onClick={insertCodeBlock}
           title="Bloco de código"
           className="p-1.5 rounded-md text-content-secondary hover:bg-surface-hover hover:text-content-primary"
         >
           <Code className="w-3.5 h-3.5" />
         </button>
-        <button
-          type="button"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => wrapSelectionOrAppend('[[', ']]', 'Nome da Nota')}
-          title="Inserir Wiki-Link [[Nota]]"
-          className="px-2 py-1 rounded-md text-[11px] font-medium text-accent hover:bg-accent-soft inline-flex items-center gap-1"
-        >
-          <Link2 className="w-3.5 h-3.5" />
-          [[Link]]
-        </button>
+
+        <div className="relative">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setLinkMenuOpen((v) => !v)}
+            title="Conectar outra folha com [[Wiki-Link]]"
+            className="px-2 py-1 rounded-md text-[11px] font-semibold text-accent hover:bg-accent-soft inline-flex items-center gap-1"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            Vincular folha
+          </button>
+
+          {linkMenuOpen && (
+            <div className="absolute left-0 top-full mt-1 z-30 w-60 rounded-xl bg-surface-elevated border border-line-strong shadow-2xl p-1.5 max-h-64 overflow-y-auto">
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase text-content-muted">
+                Inserir link para folha
+              </div>
+              {notes
+                .filter((n) => n.id !== currentNoteId)
+                .map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertWikiLink(n.title || 'Sem título');
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-content-primary hover:bg-surface-hover truncate"
+                  >
+                    {n.title || 'Sem título'}
+                  </button>
+                ))}
+              {notes.length <= 1 && (
+                <div className="px-2.5 py-2 text-xs text-content-muted">
+                  Crie outra folha para vincular.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Single-Screen Live Preview Document Canvas */}
-      <div
-        className="flex-1 overflow-y-auto px-6 py-5 cursor-text select-text"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) {
-            setActiveLine(lines.length - 1);
-          }
-        }}
-      >
-        <div className="max-w-3xl mx-auto space-y-1 pb-24">
-          {lines.map((line, idx) => {
-            const isActive = activeLine === idx;
-            const inCode = codeBlockLines.has(idx);
-
-            if (isActive) {
-              return (
-                <div key={idx} className="relative">
-                  <textarea
-                    ref={inputRef}
-                    rows={1}
-                    value={line}
-                    onChange={(e) => updateLine(idx, e.target.value)}
-                    onKeyDown={(e) => handleLineKeyDown(idx, e)}
-                    onBlur={() => {
-                      // Small delay allows clicking autocomplete buttons
-                      setTimeout(() => {
-                        setActiveLine((cur) => (cur === idx ? null : cur));
-                      }, 140);
-                    }}
-                    placeholder={
-                      idx === 0
-                        ? 'Digite # Título, --- para divisão, - [ ] para tarefa ou [[Nota]]...'
-                        : ''
-                    }
-                    className={`w-full bg-surface-subtle/60 rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-accent/40 resize-none overflow-hidden ${getLineTypographyClass(line)}`}
-                  />
-
-                  {/* Inline [[Wiki-Link]] Autocomplete */}
-                  {wikiAutocomplete && wikiAutocomplete.matches.length > 0 && (
-                    <div className="absolute left-0 top-full mt-1 z-30 w-64 rounded-xl bg-surface-elevated border border-line-strong shadow-2xl p-1">
-                      <div className="px-2 py-1 text-[10px] font-semibold uppercase text-content-muted">
-                        Conectar nota
-                      </div>
-                      {wikiAutocomplete.matches.map((n) => (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            completeWikiLink(n.title);
-                          }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-content-primary hover:bg-surface-hover truncate"
-                        >
-                          {n.title}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            }
-
-            // LIVE RENDERED BLOCKS (Obsidian Live Preview!)
-            // 1. Horizontal Divider (--- or ***)
-            if (!inCode && /^(\-{3,}|\*{3,})$/.test(line.trim())) {
-              return (
-                <div
-                  key={idx}
-                  onClick={() => setActiveLine(idx)}
-                  className="py-2.5 px-2 rounded-lg hover:bg-surface-hover/40 cursor-text"
-                >
-                  <hr className="border-t-2 border-line-strong" />
-                </div>
-              );
-            }
-
-            // 2. Code fence / code line
-            if (inCode) {
-              if (line.trim().startsWith('```')) {
-                return (
-                  <div
-                    key={idx}
-                    onClick={() => setActiveLine(idx)}
-                    className="px-2 py-0.5 text-[10px] font-mono text-content-muted hover:bg-surface-hover/50 rounded cursor-text"
-                  >
-                    {line.trim()}
-                  </div>
-                );
-              }
-              return (
-                <div
-                  key={idx}
-                  onClick={() => setActiveLine(idx)}
-                  className="px-3 py-0.5 bg-surface-subtle font-mono text-xs text-content-primary border-l-2 border-accent/50 whitespace-pre-wrap"
-                >
-                  {line || ' '}
-                </div>
-              );
-            }
-
-            // 3. Empty line
-            if (!line.trim()) {
-              return (
-                <div
-                  key={idx}
-                  onClick={() => setActiveLine(idx)}
-                  className="h-5 rounded hover:bg-surface-hover/30 cursor-text"
-                />
-              );
-            }
-
-            // 4. Headings (# - ####)
-            const hMatch = line.match(/^(#{1,4})\s+(.+)$/);
-            if (hMatch) {
-              const lvl = hMatch[1].length;
-              const cls =
-                lvl === 1
-                  ? 'text-2xl font-bold text-content-primary pt-2 pb-1.5 border-b border-line-subtle'
-                  : lvl === 2
-                    ? 'text-xl font-bold text-content-primary pt-2 pb-0.5'
-                    : lvl === 3
-                      ? 'text-base font-bold text-content-primary pt-1.5'
-                      : 'text-xs font-bold uppercase tracking-wider text-content-secondary pt-1';
-              return (
-                <div
-                  key={idx}
-                  onClick={() => setActiveLine(idx)}
-                  className={`px-2 rounded-lg hover:bg-surface-hover/40 cursor-text ${cls}`}
-                >
-                  {renderInlineRich(hMatch[2], existingTitles, onWikiLinkClick)}
-                </div>
-              );
-            }
-
-            // 5. Interactive Checklist (- [ ] / - [x])
-            const chkMatch = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
-            if (chkMatch) {
-              const checked = chkMatch[1].toLowerCase() === 'x';
-              return (
-                <div
-                  key={idx}
-                  onClick={() => setActiveLine(idx)}
-                  className="flex items-start gap-2.5 px-2 py-0.5 rounded-lg hover:bg-surface-hover/40 cursor-text text-sm"
-                >
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleCheckboxAtLine(idx);
-                    }}
-                    className={`mt-1 w-4 h-4 rounded border inline-flex items-center justify-center text-[10px] shrink-0 transition-colors ${
-                      checked
-                        ? 'bg-emerald-500 border-emerald-500 text-white'
-                        : 'border-line-strong bg-surface-subtle hover:border-accent'
-                    }`}
-                  >
-                    {checked ? '✓' : ''}
-                  </button>
-                  <span
-                    className={`flex-1 leading-relaxed ${
-                      checked
-                        ? 'line-through text-content-muted'
-                        : 'text-content-primary'
-                    }`}
-                  >
-                    {renderInlineRich(chkMatch[2], existingTitles, onWikiLinkClick)}
-                  </span>
-                </div>
-              );
-            }
-
-            // 6. Bullet List
-            const ulMatch = line.match(/^\s*[-*]\s+(.*)$/);
-            if (ulMatch) {
-              return (
-                <div
-                  key={idx}
-                  onClick={() => setActiveLine(idx)}
-                  className="flex items-start gap-2.5 px-2 py-0.5 rounded-lg hover:bg-surface-hover/40 cursor-text text-sm text-content-primary"
-                >
-                  <span className="text-accent font-bold mt-0.5">•</span>
-                  <span className="flex-1 leading-relaxed">
-                    {renderInlineRich(ulMatch[1], existingTitles, onWikiLinkClick)}
-                  </span>
-                </div>
-              );
-            }
-
-            // 7. Numbered List
-            const olMatch = line.match(/^\s*(\d+\.)\s+(.*)$/);
-            if (olMatch) {
-              return (
-                <div
-                  key={idx}
-                  onClick={() => setActiveLine(idx)}
-                  className="flex items-start gap-2.5 px-2 py-0.5 rounded-lg hover:bg-surface-hover/40 cursor-text text-sm text-content-primary"
-                >
-                  <span className="text-content-muted font-semibold text-xs mt-0.5">
-                    {olMatch[1]}
-                  </span>
-                  <span className="flex-1 leading-relaxed">
-                    {renderInlineRich(olMatch[2], existingTitles, onWikiLinkClick)}
-                  </span>
-                </div>
-              );
-            }
-
-            // 8. Blockquote
-            if (line.trim().startsWith('> ')) {
-              return (
-                <div
-                  key={idx}
-                  onClick={() => setActiveLine(idx)}
-                  className="px-3 py-1 my-0.5 border-l-4 border-accent/60 bg-surface-subtle/50 rounded-r-lg text-sm italic text-content-secondary hover:bg-surface-hover/40 cursor-text"
-                >
-                  {renderInlineRich(line.trim().slice(2), existingTitles, onWikiLinkClick)}
-                </div>
-              );
-            }
-
-            // 9. Standard Paragraph
-            return (
-              <div
-                key={idx}
-                onClick={() => setActiveLine(idx)}
-                className="px-2 py-0.5 rounded-lg hover:bg-surface-hover/40 cursor-text text-sm text-content-primary leading-relaxed"
-              >
-                {renderInlineRich(line, existingTitles, onWikiLinkClick)}
-              </div>
-            );
-          })}
-        </div>
+      {/* Continuous Unified WYSIWYG Document Surface */}
+      <div className="flex-1 overflow-y-auto px-8 py-6">
+        <div
+          ref={editorRef}
+          contentEditable
+          suppressContentEditableWarning
+          onInput={syncMarkdown}
+          onKeyDown={handleKeyDown}
+          onClick={handleEditorClick}
+          data-placeholder="Comece a escrever... Use # + Espaço para títulos, --- + Enter para divisão, - + Espaço para listas ou [] + Espaço para checklists."
+          className="chronos-prose max-w-3xl mx-auto min-h-[70vh] pb-24 select-text"
+        />
       </div>
     </div>
   );

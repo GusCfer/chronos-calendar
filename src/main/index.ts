@@ -140,16 +140,30 @@ function restartAutoSyncTimer(): void {
   }
 }
 
-function loadAppIcon() {
+function resolveAppIconPath(): string | undefined {
   const candidates = [
+    process.resourcesPath
+      ? path.join(process.resourcesPath, 'assets', 'icon.ico')
+      : '',
+    process.resourcesPath
+      ? path.join(process.resourcesPath, 'assets', 'icon.png')
+      : '',
+    path.resolve(__dirname, '../../assets/icon.ico'),
     path.resolve(__dirname, '../../assets/icon.png'),
     path.resolve(__dirname, '../../dist/logo.png'),
-  ];
+  ].filter(Boolean);
+
   for (const p of candidates) {
-    if (fs.existsSync(p)) {
-      const img = nativeImage.createFromPath(p);
-      if (!img.isEmpty()) return img;
-    }
+    if (fs.existsSync(p)) return p;
+  }
+  return undefined;
+}
+
+function loadAppIcon() {
+  const iconPath = resolveAppIconPath();
+  if (iconPath) {
+    const img = nativeImage.createFromPath(iconPath);
+    if (!img.isEmpty()) return img;
   }
   return nativeImage.createEmpty();
 }
@@ -196,13 +210,14 @@ function createMainWindow(): BrowserWindow {
   const settings = storage.getSettings();
   applyNativeTheme(settings.theme);
 
+  const iconPath = resolveAppIconPath();
   const win = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 960,
     minHeight: 640,
     title: 'Chronos Calendar',
-    icon: loadAppIcon(),
+    icon: iconPath ?? loadAppIcon(),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0f19' : '#ffffff',
     autoHideMenuBar: true,
     webPreferences: {

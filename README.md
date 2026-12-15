@@ -15,10 +15,10 @@ Software desktop de calendário modular construído com **Electron + React + Typ
   - Funciona imediatamente offline (armazenamento local) e sincroniza bidirecionalmente com 1 clique no botão **Entrar com Google**.
   - As credenciais do aplicativo ficam embutidas em `google-oauth.json` (carregado por [googleOAuthConfig.ts](src/main/sync/googleOAuthConfig.ts)) e os tokens da conta ficam criptografados com `Electron safeStorage`.
 - **Notificações perto do horário**: alertas nativos do Windows + avisos internos no app + opção de manter na bandeja do sistema.
-- **Módulo de Controle de Projetos (v1.1.0)**:
-  - **Árvore de Projetos + Visão Geral (Grafo Global)**: crie pastas de projetos, visualize todos os projetos no espaço interativo e conecte projetos arrastando as alças das bolinhas.
-  - **Notas em Markdown Live Preview + Grafo estilo Obsidian**: edição unificada em tela única (títulos `#`, divisões `---`, checklists clicáveis, negrito, código e `[[wiki-links]]` renderizados na hora) + grafo interativo por projeto.
-  - **TO-DO por Categorias/Módulos**: organize tarefas em categorias independentes por projeto com barra de progresso, prioridade, prazo e filtros.
+- **Módulo de Projetos & Conhecimento (v1.3.0)**:
+  - **Projetos e Subprojetos aninhados**: crie projetos principais e subprojetos dentro deles na árvore lateral.
+  - **Editor WYSIWYG em Tela Única (estilo Obsidian)**: cada folha abre diretamente em uma tela limpa e contínua com formatação instantânea (`# `, `## `, `---`, `- `, `[] `, negrito, código, `[[Wiki-Links]]`).
+  - **Visualização de Nodos separada na esquerda**: alterne entre **Grafo de Projetos** e **Grafo de Nodos (Folhas)** em tela cheia, conectando bolinhas arrastando o pontinho lateral.
 - **Controle de Terminais em Abas (v1.2.0)**: abra múltiplas abas de **PowerShell** e **CMD**, renomeie abas, escolha a pasta inicial, navegue no histórico (`↑/↓`), interrompa processos (`Ctrl+C`) e mantenha sessões rodando mesmo ao alternar para o Calendário ou Projetos.
 - **Atalho Global da Bandeja (v1.2.0)**: configure qualquer atalho global do Windows (padrão `Alt+Shift+C`) em **Configurações → Geral & Tema** para minimizar o Chronos na bandeja do sistema e trazê-lo de volta instantaneamente de qualquer aplicativo.
 - **Atualização automática de versões anteriores**: o instalador Windows (NSIS) atualiza qualquer versão anterior instalada na máquina preservando todos os dados locais, agendas, projetos e credenciais.

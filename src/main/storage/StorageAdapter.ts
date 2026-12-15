@@ -83,16 +83,15 @@ function createDefaultProjectsState(): ProjectsState {
   const noteOverviewId = 'note-visao-geral';
   const noteArchId = 'note-arquitetura';
   const noteIdeasId = 'note-ideias';
-  const catCoreId = 'cat-core';
-  const catModuleId = 'cat-modulo-projetos';
 
   return {
     projects: [
       {
         id: demoProjectId,
+        parentProjectId: null,
         name: 'Meu Primeiro Projeto',
         description:
-          'Projeto inicial de exemplo — crie notas em Markdown conectadas e listas de TO-DO por categoria.',
+          'Projeto inicial — crie subprojetos, folhas em Markdown e conecte tudo no grafo de nodos.',
         color: '#4F46E5',
         x: 340,
         y: 220,
@@ -107,7 +106,7 @@ function createDefaultProjectsState(): ProjectsState {
         projectId: demoProjectId,
         folder: '',
         title: 'Visão Geral',
-        content: `# Visão Geral do Projeto\n\nBem-vindo ao módulo de **Controle de Projetos** do Chronos!\n\n- Use \`[[Nome da Nota]]\` para conectar notas automaticamente no grafo.\n- Consulte [[Arquitetura]] e [[Ideias Futuras]] para ver as conexões no gráfico.\n- Você também pode **arrastar as bolinhas** no grafo para criar novas conexões!\n`,
+        content: `# Visão Geral do Projeto\n\nBem-vindo ao módulo de **Projetos** do Chronos!\n\n- Digite \`# \` para títulos, \`---\` + Enter para divisão, \`- \` para listas e \`[] \` para checklists.\n- Use \`[[Nome da Folha]]\` para conectar folhas automaticamente no grafo de nodos.\n- Veja também [[Arquitetura]] e [[Ideias Futuras]].\n`,
         x: 240,
         y: 180,
         createdAt: now,
@@ -116,9 +115,9 @@ function createDefaultProjectsState(): ProjectsState {
       {
         id: noteArchId,
         projectId: demoProjectId,
-        folder: 'Documentação',
+        folder: '',
         title: 'Arquitetura',
-        content: `# Arquitetura\n\nLigado a [[Visão Geral]].\n\n## Módulos\n- [x] Calendário + Google Sync\n- [x] Controle de Projetos\n- [ ] Próximas expansões em [[Ideias Futuras]]\n`,
+        content: `# Arquitetura\n\nLigado a [[Visão Geral]].\n\n---\n\n## Módulos\n- [x] Calendário + Google Sync\n- [x] Projetos, Subprojetos e Grafo de Nodos\n- [x] Terminais em Abas\n`,
         x: 490,
         y: 120,
         createdAt: now,
@@ -127,9 +126,9 @@ function createDefaultProjectsState(): ProjectsState {
       {
         id: noteIdeasId,
         projectId: demoProjectId,
-        folder: 'Documentação',
+        folder: '',
         title: 'Ideias Futuras',
-        content: `# Ideias Futuras\n\nRelacionado à [[Visão Geral]] e [[Arquitetura]].\n\nAnote aqui novos módulos, referências e decisões técnicas.\n`,
+        content: `# Ideias Futuras\n\nRelacionado à [[Visão Geral]] e [[Arquitetura]].\n\nAnote aqui novas ideias, subprojetos e decisões técnicas.\n`,
         x: 480,
         y: 310,
         createdAt: now,
@@ -137,50 +136,8 @@ function createDefaultProjectsState(): ProjectsState {
       },
     ],
     noteLinks: [],
-    todoCategories: [
-      {
-        id: catCoreId,
-        projectId: demoProjectId,
-        name: 'Geral / Planejamento',
-        description: 'Tarefas principais e definição do projeto',
-        color: '#2563EB',
-        order: 0,
-        createdAt: now,
-      },
-      {
-        id: catModuleId,
-        projectId: demoProjectId,
-        name: 'Novo Módulo',
-        description: 'Exemplo de categoria separada para desenvolver um módulo novo',
-        color: '#059669',
-        order: 1,
-        createdAt: now,
-      },
-    ],
-    todoItems: [
-      {
-        id: crypto.randomUUID(),
-        projectId: demoProjectId,
-        categoryId: catCoreId,
-        title: 'Explorar o grafo de notas conectadas',
-        description: 'Experimente arrastar a alça de conexão de uma bolinha até outra.',
-        completed: false,
-        priority: 'medium',
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: crypto.randomUUID(),
-        projectId: demoProjectId,
-        categoryId: catModuleId,
-        title: 'Definir escopo do novo módulo',
-        description: 'Separar entregas por categoria facilita acompanhar o progresso.',
-        completed: false,
-        priority: 'high',
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
+    todoCategories: [],
+    todoItems: [],
   };
 }
 

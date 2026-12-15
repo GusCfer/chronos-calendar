@@ -1,5 +1,6 @@
 export interface ProjectFolder {
   id: string;
+  parentProjectId?: string | null;
   name: string;
   description: string;
   color: string;

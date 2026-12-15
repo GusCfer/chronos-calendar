@@ -70,3 +70,141 @@ body,
   border: 2px solid transparent;
   background-clip: content-box;
 }
+
+/* Unified Obsidian-style WYSIWYG Markdown Editor */
+.chronos-prose {
+  outline: none;
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 1.7;
+  word-wrap: break-word;
+}
+
+.chronos-prose:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.chronos-prose h1 {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.3;
+  margin: 0.9rem 0 0.5rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chronos-prose h2 {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 0.85rem 0 0.4rem;
+}
+
+.chronos-prose h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0.7rem 0 0.3rem;
+}
+
+.chronos-prose p,
+.chronos-prose div {
+  margin: 0.2rem 0;
+}
+
+.chronos-prose hr {
+  border: none;
+  border-top: 2px solid var(--border-strong);
+  margin: 1rem 0;
+}
+
+.chronos-prose blockquote {
+  border-left: 4px solid var(--accent);
+  background: var(--surface-subtle);
+  padding: 0.45rem 0.85rem;
+  margin: 0.5rem 0;
+  border-radius: 0 0.5rem 0.5rem 0;
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.chronos-prose ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+  margin: 0.35rem 0;
+}
+
+.chronos-prose ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+  margin: 0.35rem 0;
+}
+
+.chronos-prose li {
+  margin: 0.15rem 0;
+}
+
+.chronos-prose code {
+  background: var(--surface-hover);
+  color: var(--accent);
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.35rem;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+.chronos-prose pre {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  padding: 0.85rem 1rem;
+  margin: 0.6rem 0;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.chronos-prose pre code {
+  background: transparent;
+  color: var(--text-primary);
+  padding: 0;
+}
+
+.chronos-prose .chronos-wikilink {
+  display: inline-block;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  padding: 0.05rem 0.4rem;
+  border-radius: 0.4rem;
+  cursor: pointer;
+}
+
+.chronos-prose .chronos-wikilink:hover {
+  text-decoration: underline;
+}
+
+.chronos-prose .chronos-todo-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0.25rem 0;
+}
+
+.chronos-prose .chronos-todo-row input[type='checkbox'] {
+  margin-top: 0.35rem;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.chronos-prose .chronos-todo-row[data-checked='true'] .chronos-todo-text {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+

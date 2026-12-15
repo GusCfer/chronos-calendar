@@ -1,6 +1,6 @@
 {
   "name": "chronos-calendar",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Calendário desktop modular com sincronização Google Calendar, temas claro/escuro e notificações nativas.",
   "main": "dist-electron/main/index.js",
   "author": "Chronos",
@@ -46,9 +46,19 @@
       "assets/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "assets/icon.ico",
+        "to": "assets/icon.ico"
+      },
+      {
+        "from": "assets/icon.png",
+        "to": "assets/icon.png"
+      }
+    ],
     "win": {
       "target": "nsis",
-      "icon": "assets/icon.png",
+      "icon": "assets/icon.ico",
       "signAndEditExecutable": false
     },
     "nsis": {
@@ -58,7 +68,10 @@
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": true,
       "createDesktopShortcut": "always",
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico"
     }
   }
 }
