@@ -13,6 +13,7 @@ import {
   ListOrdered,
   Minus,
   Quote,
+  Trash2,
   Type,
 } from 'lucide-react';
 import type { ProjectNote } from '@shared/types';
@@ -69,13 +70,24 @@ function markdownToEditorHtml(md: string): string {
       continue;
     }
 
-    // Standalone Markdown image: ![alt](src)
+    // Standalone Markdown image: ![alt](src) or ![alt|480](src)
     const imgMatch = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (imgMatch) {
-      const alt = imgMatch[1] || 'imagem';
+      const rawAlt = imgMatch[1] || 'imagem';
+      const [altPart, widthPart] = rawAlt.split('|');
+      const alt = (altPart || 'imagem').trim();
+      const parsedWidth = widthPart ? parseInt(widthPart.trim(), 10) : NaN;
+      const widthAttr =
+        !Number.isNaN(parsedWidth) && parsedWidth >= 100
+          ? ` data-image-width="${parsedWidth}"`
+          : '';
+      const imgStyle =
+        !Number.isNaN(parsedWidth) && parsedWidth >= 100
+          ? ` style="width:${parsedWidth}px;max-height:none;"`
+          : '';
       const src = imgMatch[2].trim();
       out.push(
-        `<figure class="chronos-image-block" contenteditable="false" data-image-src="${src.replace(/"/g, '&quot;')}" data-image-alt="${escapeHtml(alt)}"><img src="${src.replace(/"/g, '&quot;')}" alt="${escapeHtml(alt)}" /><button type="button" class="chronos-image-remove" data-remove-img="true" title="Remover imagem">×</button></figure>`
+        `<figure class="chronos-image-block" contenteditable="false" data-image-src="${src.replace(/"/g, '&quot;')}" data-image-alt="${escapeHtml(alt)}"${widthAttr}><img src="${src.replace(/"/g, '&quot;')}" alt="${escapeHtml(alt)}"${imgStyle} /><button type="button" class="chronos-image-remove" data-remove-img="true" title="Remover imagem">×</button><div class="chronos-image-resizer" data-resize-img="true" title="Arraste para redimensionar"></div></figure>`
       );
       i++;
       continue;
@@ -189,7 +201,9 @@ function editorHtmlToMarkdown(root: HTMLElement): string {
       lines.push('---');
     } else if (tag === 'figure' && el.dataset.imageSrc) {
       const alt = el.dataset.imageAlt || 'imagem';
-      lines.push(`![${alt}](${el.dataset.imageSrc})`);
+      const w = el.dataset.imageWidth;
+      const altWithWidth = w ? `${alt}|${w}` : alt;
+      lines.push(`![${altWithWidth}](${el.dataset.imageSrc})`);
     } else if (tag === 'img' && (el as HTMLImageElement).src) {
       lines.push(`![imagem](${(el as HTMLImageElement).src})`);
     } else if (tag === 'h1') {
@@ -273,6 +287,23 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadedNoteIdRef = useRef<string | null>(null);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
+  const [imageContextMenu, setImageContextMenu] = useState<{
+    x: number;
+    y: number;
+    figure: HTMLElement;
+  } | null>(null);
+
+  // Close image context menu on outside click
+  useEffect(() => {
+    if (!imageContextMenu) return;
+    const close = () => setImageContextMenu(null);
+    window.addEventListener('click', close);
+    window.addEventListener('blur', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('blur', close);
+    };
+  }, [imageContextMenu]);
 
   // Only hydrate DOM when switching notes (prevents cursor jumps while typing!)
   useEffect(() => {
@@ -450,8 +481,14 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
     removeBtn.title = 'Remover imagem';
     removeBtn.textContent = '×';
 
+    const resizer = document.createElement('div');
+    resizer.className = 'chronos-image-resizer';
+    resizer.dataset.resizeImg = 'true';
+    resizer.title = 'Arraste para redimensionar';
+
     figure.appendChild(img);
     figure.appendChild(removeBtn);
+    figure.appendChild(resizer);
 
     const p = document.createElement('p');
     p.innerHTML = '<br>';
@@ -492,6 +529,61 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
       const dataUrl = await optimizeImageBlobToDataUrl(file);
       insertImageDataUrl(dataUrl, file.name || 'imagem');
     }
+  };
+
+  const applyImageWidth = (figure: HTMLElement, widthPx: number | null) => {
+    const img = figure.querySelector('img') as HTMLImageElement | null;
+    if (!img) return;
+    if (widthPx === null) {
+      delete figure.dataset.imageWidth;
+      img.style.width = '';
+      img.style.maxHeight = '';
+    } else {
+      const clamped = Math.max(120, Math.min(1100, Math.round(widthPx)));
+      figure.dataset.imageWidth = String(clamped);
+      img.style.width = `${clamped}px`;
+      img.style.maxHeight = 'none';
+    }
+    syncMarkdown();
+  };
+
+  const handleEditorMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.dataset.resizeImg !== 'true') return;
+    const figure = target.closest('figure') as HTMLElement | null;
+    const img = figure?.querySelector('img') as HTMLImageElement | null;
+    if (!figure || !img) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const startX = e.clientX;
+    const startWidth = img.getBoundingClientRect().width;
+
+    const onMove = (ev: MouseEvent) => {
+      const nextWidth = Math.max(120, Math.min(1100, Math.round(startWidth + (ev.clientX - startX))));
+      figure.dataset.imageWidth = String(nextWidth);
+      img.style.width = `${nextWidth}px`;
+      img.style.maxHeight = 'none';
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      syncMarkdown();
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handleEditorContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    const figure = target.closest('figure.chronos-image-block') as HTMLElement | null;
+    if (!figure) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setImageContextMenu({ x: e.clientX, y: e.clientY, figure });
   };
 
   const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -784,6 +876,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
           suppressContentEditableWarning
           onInput={syncMarkdown}
           onKeyDown={handleKeyDown}
+          onMouseDown={handleEditorMouseDown}
+          onContextMenu={handleEditorContextMenu}
           onPaste={(e) => void handlePaste(e)}
           onDrop={(e) => void handleDrop(e)}
           onClick={handleEditorClick}
@@ -791,6 +885,62 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
           className="chronos-prose max-w-3xl mx-auto min-h-[70vh] pb-24 select-text"
         />
       </div>
+
+      {/* Right-Click Context Menu for Images (Resize & Delete) */}
+      {imageContextMenu && (
+        <div
+          style={{ left: imageContextMenu.x, top: imageContextMenu.y }}
+          className="fixed z-[70] w-48 rounded-xl bg-surface-elevated border border-line-strong shadow-2xl p-1.5 text-xs"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="px-2 py-1 text-[10px] font-semibold uppercase text-content-muted">
+            Tamanho da imagem
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              applyImageWidth(imageContextMenu.figure, 280);
+              setImageContextMenu(null);
+            }}
+            className="w-full text-left px-2.5 py-1.5 rounded-lg text-content-primary hover:bg-surface-hover"
+          >
+            Pequena (280px)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              applyImageWidth(imageContextMenu.figure, 520);
+              setImageContextMenu(null);
+            }}
+            className="w-full text-left px-2.5 py-1.5 rounded-lg text-content-primary hover:bg-surface-hover"
+          >
+            Média (520px)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              applyImageWidth(imageContextMenu.figure, null);
+              setImageContextMenu(null);
+            }}
+            className="w-full text-left px-2.5 py-1.5 rounded-lg text-content-primary hover:bg-surface-hover"
+          >
+            Original / Grande (100%)
+          </button>
+          <div className="my-1 border-t border-line-subtle" />
+          <button
+            type="button"
+            onClick={() => {
+              imageContextMenu.figure.remove();
+              setImageContextMenu(null);
+              syncMarkdown();
+            }}
+            className="w-full text-left px-2.5 py-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 font-semibold inline-flex items-center gap-1.5"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Excluir imagem
+          </button>
+        </div>
+      )}
     </div>
   );
 };
