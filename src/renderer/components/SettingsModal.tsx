@@ -1,0 +1,571 @@
+import React, { useState } from 'react';
+import {
+  Bell,
+  Blocks,
+  CheckCircle2,
+  Cloud,
+  ExternalLink,
+  FileUp,
+  LogIn,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Sliders,
+  Sun,
+  Unplug,
+  X,
+} from 'lucide-react';
+import type { ThemeMode } from '@shared/types';
+import { useCalendar } from '@renderer/context/CalendarContext';
+import { moduleRegistry } from '@renderer/core/moduleRegistry';
+import { chronosClient } from '@renderer/services/chronosClient';
+
+export type SettingsTab = 'general' | 'google' | 'notifications' | 'modules';
+
+interface SettingsModalProps {
+  initialTab?: SettingsTab;
+  onClose: () => void;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  initialTab = 'general',
+  onClose,
+}) => {
+  const {
+    settings,
+    syncStatus,
+    updateSettings,
+    importGoogleCredentialsFile,
+    connectGoogle,
+    disconnectGoogle,
+    syncNow,
+    sendTestNotification,
+  } = useCalendar();
+
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authFeedback, setAuthFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const allModules = moduleRegistry.getAll();
+  const googleConfigured = Boolean(settings.googleAuth.configured);
+
+  const handleOneClickConnect = async () => {
+    setAuthFeedback(null);
+    setAuthBusy(true);
+    try {
+      const result = await connectGoogle();
+      if (result.ok) {
+        setAuthFeedback({
+          type: 'success',
+          text: `Conectado como ${result.email || 'sua conta Google'}! Agendas sincronizadas.`,
+        });
+      } else {
+        setAuthFeedback({
+          type: 'error',
+          text: result.error || 'Não foi possível concluir o login no navegador.',
+        });
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleImportJson = async () => {
+    setAuthFeedback(null);
+    const res = await importGoogleCredentialsFile();
+    if (res.cancelled) return;
+    if (res.ok) {
+      setAuthFeedback({
+        type: 'success',
+        text: 'Credencial do app importada! Agora clique em "Entrar com o Google" para abrir o navegador.',
+      });
+    } else {
+      setAuthFeedback({
+        type: 'error',
+        text: res.error || 'Não foi possível importar o arquivo JSON.',
+      });
+    }
+  };
+
+  const handleDisconnect = async () => {
+    setAuthBusy(true);
+    setAuthFeedback(null);
+    try {
+      await disconnectGoogle();
+      setAuthFeedback({
+        type: 'success',
+        text: 'Conta Google desconectada. Seus dados locais continuam disponíveis.',
+      });
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl h-[560px] max-h-[90vh] rounded-2xl bg-surface-elevated border border-line-subtle shadow-2xl overflow-hidden flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-line-subtle shrink-0">
+          <h2 className="font-bold text-base text-content-primary">Configurações</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-content-muted hover:text-content-primary hover:bg-surface-hover"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-1 min-h-0">
+          {/* Tabs Navigation */}
+          <nav className="w-48 shrink-0 border-r border-line-subtle bg-surface-subtle/50 p-3 space-y-1">
+            {(
+              [
+                { id: 'general', label: 'Geral & Tema', icon: Sliders },
+                { id: 'google', label: 'Google Calendar', icon: Cloud },
+                { id: 'notifications', label: 'Notificações', icon: Bell },
+                { id: 'modules', label: 'Módulos', icon: Blocks },
+              ] as Array<{ id: SettingsTab; label: string; icon: React.FC<{ className?: string }> }>
+            ).map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-accent-soft text-accent'
+                      : 'text-content-secondary hover:bg-surface-hover hover:text-content-primary'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Content Panel */}
+          <div className="flex-1 overflow-y-auto p-6 space-y-5">
+            {tab === 'general' && (
+              <>
+                <div>
+                  <h3 className="text-sm font-bold text-content-primary mb-1">Aparência</h3>
+                  <p className="text-xs text-content-muted mb-3">
+                    Alterne entre modo claro, escuro ou automático conforme o Windows.
+                  </p>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        { id: 'light', label: 'Claro', icon: Sun },
+                        { id: 'dark', label: 'Escuro', icon: Moon },
+                        { id: 'system', label: 'Sistema', icon: Monitor },
+                      ] as Array<{
+                        id: ThemeMode;
+                        label: string;
+                        icon: React.FC<{ className?: string }>;
+                      }>
+                    ).map((opt) => {
+                      const Icon = opt.icon;
+                      const active = settings.theme === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => void updateSettings({ theme: opt.id })}
+                          className={`p-3 rounded-xl border text-xs font-semibold flex flex-col items-center gap-2 transition-all ${
+                            active
+                              ? 'border-accent bg-accent-soft text-accent'
+                              : 'border-line-subtle bg-surface-subtle text-content-secondary hover:border-line-strong'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4" />
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 pt-2 border-t border-line-subtle">
+                  <div>
+                    <label className="block text-xs font-semibold text-content-secondary mb-1.5">
+                      Primeiro dia da semana
+                    </label>
+                    <select
+                      value={settings.weekStartsOn}
+                      onChange={(e) =>
+                        void updateSettings({
+                          weekStartsOn: Number(e.target.value) as 0 | 1,
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-line-subtle text-xs text-content-primary"
+                    >
+                      <option value={0}>Domingo</option>
+                      <option value={1}>Segunda-feira</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-content-secondary mb-1.5">
+                      Visualização inicial
+                    </label>
+                    <select
+                      value={settings.defaultView}
+                      onChange={(e) =>
+                        void updateSettings({
+                          defaultView: e.target.value as 'week' | 'month' | 'year',
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-line-subtle text-xs text-content-primary"
+                    >
+                      <option value="week">Semanal</option>
+                      <option value="month">Mensal</option>
+                      <option value="year">Anual</option>
+                    </select>
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between p-3.5 rounded-xl bg-surface-subtle border border-line-subtle cursor-pointer">
+                  <div>
+                    <div className="text-xs font-semibold text-content-primary">
+                      Manter na bandeja do sistema ao fechar
+                    </div>
+                    <div className="text-[11px] text-content-muted mt-0.5">
+                      Permite continuar recebendo notificações de eventos em segundo plano.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.minimizeToTray}
+                    onChange={(e) =>
+                      void updateSettings({ minimizeToTray: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-blue-600"
+                  />
+                </label>
+              </>
+            )}
+
+            {tab === 'google' && (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-content-primary">
+                      Sincronização Google Calendar
+                    </h3>
+                    <p className="text-xs text-content-muted mt-0.5">
+                      Sincronização bidirecional de agendas, cores, descrições e eventos via
+                      OAuth 2.0 (PKCE).
+                    </p>
+                  </div>
+                  {settings.googleAuth.connected && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-500 text-[11px] font-semibold shrink-0">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Conectado
+                    </span>
+                  )}
+                </div>
+
+                {settings.googleAuth.connected && (
+                  <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-content-primary truncate">
+                        {settings.googleAuth.userName || 'Conta Google conectada'}
+                      </div>
+                      <div className="text-[11px] text-content-secondary truncate">
+                        {settings.googleAuth.userEmail}
+                      </div>
+                      {syncStatus.lastSyncAt && (
+                        <div className="text-[10px] text-content-muted mt-0.5">
+                          Última sincronização:{' '}
+                          {new Date(syncStatus.lastSyncAt).toLocaleString('pt-BR')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void syncNow()}
+                        disabled={syncStatus.state === 'syncing'}
+                        className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${
+                            syncStatus.state === 'syncing' ? 'animate-spin' : ''
+                          }`}
+                        />
+                        Sincronizar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDisconnect}
+                        disabled={authBusy}
+                        className="px-2.5 py-1.5 rounded-lg border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 text-xs font-semibold inline-flex items-center gap-1"
+                      >
+                        <Unplug className="w-3.5 h-3.5" />
+                        Sair
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {googleConfigured ? (
+                  <div className="p-4 rounded-xl bg-surface-subtle border border-line-subtle space-y-3">
+                    <p className="text-xs text-content-secondary">
+                      Clique abaixo para abrir o navegador, escolher sua conta Google e
+                      sincronizar automaticamente suas agendas e atividades.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={handleOneClickConnect}
+                        disabled={authBusy}
+                        className="px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-sm transition-colors"
+                      >
+                        <LogIn className="w-4 h-4" />
+                        {authBusy
+                          ? 'Aguardando login no navegador...'
+                          : settings.googleAuth.connected
+                            ? 'Trocar conta Google'
+                            : 'Entrar com o Google'}
+                      </button>
+
+                      <select
+                        value={settings.autoSyncIntervalMinutes}
+                        onChange={(e) =>
+                          void updateSettings({
+                            autoSyncIntervalMinutes: Number(e.target.value),
+                          })
+                        }
+                        className="px-3 py-2.5 rounded-xl bg-surface-elevated border border-line-subtle text-xs text-content-primary"
+                      >
+                        <option value={0}>Sync automático: Desligado</option>
+                        <option value={2}>A cada 2 min</option>
+                        <option value={5}>A cada 5 min</option>
+                        <option value={15}>A cada 15 min</option>
+                        <option value={30}>A cada 30 min</option>
+                      </select>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-xl bg-surface-subtle border border-line-subtle space-y-3">
+                    <div className="text-xs font-bold text-content-primary">
+                      Configuração única do aplicativo (1 vez)
+                    </div>
+                    <p className="text-xs text-content-secondary leading-relaxed">
+                      Para habilitar o login com 1 clique no navegador, importe o arquivo{' '}
+                      <code className="px-1 py-0.5 rounded bg-surface-elevated text-[11px]">
+                        client_secret_*.json
+                      </code>{' '}
+                      baixado do Google Cloud Console. Depois disso, o botão{' '}
+                      <strong>Entrar com o Google</strong> abrirá o navegador diretamente.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleImportJson}
+                        className="px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+                      >
+                        <FileUp className="w-4 h-4" />
+                        Importar JSON do Google Cloud
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void chronosClient.system.openExternal(
+                            'https://console.cloud.google.com/apis/credentials'
+                          )
+                        }
+                        className="px-3 py-2 rounded-xl border border-line-strong text-content-primary hover:bg-surface-hover text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        Abrir Google Cloud
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {authFeedback && (
+                  <div
+                    className={`p-3 rounded-xl text-xs border ${
+                      authFeedback.type === 'success'
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
+                        : 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+                    }`}
+                  >
+                    {authFeedback.text}
+                  </div>
+                )}
+
+                {googleConfigured && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleImportJson}
+                      className="text-[11px] text-content-muted hover:text-content-primary underline"
+                    >
+                      Atualizar arquivo google-oauth.json do app
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
+            {tab === 'notifications' && (
+              <>
+                <div>
+                  <h3 className="text-sm font-bold text-content-primary">
+                    Notificações de Atividades
+                  </h3>
+                  <p className="text-xs text-content-muted mt-0.5">
+                    Receba alertas nativos do Windows antes do início de cada compromisso.
+                  </p>
+                </div>
+
+                <label className="flex items-center justify-between p-3.5 rounded-xl bg-surface-subtle border border-line-subtle cursor-pointer">
+                  <div>
+                    <div className="text-xs font-semibold text-content-primary">
+                      Ativar notificações no desktop
+                    </div>
+                    <div className="text-[11px] text-content-muted">
+                      Monitora automaticamente suas agendas em segundo plano.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.notificationsEnabled}
+                    onChange={(e) =>
+                      void updateSettings({ notificationsEnabled: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-blue-600"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between p-3.5 rounded-xl bg-surface-subtle border border-line-subtle cursor-pointer">
+                  <div>
+                    <div className="text-xs font-semibold text-content-primary">
+                      Som de notificação
+                    </div>
+                    <div className="text-[11px] text-content-muted">
+                      Reproduz o som padrão do sistema ao disparar o lembrete.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.notificationSound}
+                    onChange={(e) =>
+                      void updateSettings({ notificationSound: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-blue-600"
+                  />
+                </label>
+
+                <div>
+                  <label className="block text-xs font-semibold text-content-secondary mb-1.5">
+                    Antecedência padrão para novas atividades
+                  </label>
+                  <select
+                    value={settings.defaultReminderMinutes}
+                    onChange={(e) =>
+                      void updateSettings({
+                        defaultReminderMinutes: Number(e.target.value),
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-line-subtle text-xs text-content-primary"
+                  >
+                    <option value={0}>No horário do evento</option>
+                    <option value={5}>5 minutos antes</option>
+                    <option value={10}>10 minutos antes</option>
+                    <option value={15}>15 minutos antes</option>
+                    <option value={30}>30 minutos antes</option>
+                    <option value={60}>1 hora antes</option>
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void sendTestNotification()}
+                  className="px-4 py-2 rounded-xl border border-accent text-accent hover:bg-accent-soft text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  Enviar notificação de teste agora
+                </button>
+              </>
+            )}
+
+            {tab === 'modules' && (
+              <>
+                <div>
+                  <h3 className="text-sm font-bold text-content-primary">
+                    Arquitetura Modular & Extensões
+                  </h3>
+                  <p className="text-xs text-content-muted mt-0.5">
+                    Ative ou desative recursos extras sem alterar o núcleo do calendário.
+                    Novas funcionalidades podem ser registradas em{' '}
+                    <code className="px-1 py-0.5 rounded bg-surface-subtle text-[11px]">
+                      src/renderer/modules/
+                    </code>
+                    .
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {allModules.map((mod) => {
+                    const enabled =
+                      settings.enabledModules[mod.id] !== undefined
+                        ? settings.enabledModules[mod.id]
+                        : mod.defaultEnabled;
+                    return (
+                      <label
+                        key={mod.id}
+                        className="flex items-start justify-between gap-3 p-3.5 rounded-xl bg-surface-subtle border border-line-subtle cursor-pointer"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-content-primary">
+                              {mod.name}
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-elevated text-content-muted border border-line-subtle">
+                              v{mod.version}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-content-secondary mt-1">
+                            {mod.description}
+                          </p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={enabled}
+                          onChange={(e) =>
+                            void updateSettings({
+                              enabledModules: {
+                                ...settings.enabledModules,
+                                [mod.id]: e.target.checked,
+                              },
+                            })
+                          }
+                          className="w-4 h-4 mt-0.5 accent-blue-600 shrink-0"
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
