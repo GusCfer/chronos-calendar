@@ -8,6 +8,9 @@ import type {
   CreateEventInput,
   ProjectsState,
   SyncStatus,
+  TerminalCreateInput,
+  TerminalExitEvent,
+  TerminalOutputEvent,
   UpdateCalendarInput,
   UpdateEventInput,
 } from '../shared/types';
@@ -77,10 +80,32 @@ const chronosApi: ChronosAPI = {
       ipcRenderer.invoke('chronos:projects:saveState', next),
   },
 
+  terminals: {
+    create: (input?: TerminalCreateInput) =>
+      ipcRenderer.invoke('chronos:terminals:create', input),
+    write: (id: string, input: string) =>
+      ipcRenderer.invoke('chronos:terminals:write', id, input),
+    interrupt: (id: string) => ipcRenderer.invoke('chronos:terminals:interrupt', id),
+    kill: (id: string) => ipcRenderer.invoke('chronos:terminals:kill', id),
+    pickDirectory: () => ipcRenderer.invoke('chronos:terminals:pickDirectory'),
+    onOutput: (cb) => {
+      const listener = (_e: Electron.IpcRendererEvent, ev: TerminalOutputEvent) => cb(ev);
+      ipcRenderer.on('chronos:terminals:output', listener);
+      return () => ipcRenderer.removeListener('chronos:terminals:output', listener);
+    },
+    onExit: (cb) => {
+      const listener = (_e: Electron.IpcRendererEvent, ev: TerminalExitEvent) => cb(ev);
+      ipcRenderer.on('chronos:terminals:exit', listener);
+      return () => ipcRenderer.removeListener('chronos:terminals:exit', listener);
+    },
+  },
+
   system: {
     openExternal: (url: string) => ipcRenderer.invoke('chronos:system:openExternal', url),
     getAppVersion: () => ipcRenderer.invoke('chronos:system:getAppVersion'),
     checkForUpdates: () => ipcRenderer.invoke('chronos:system:checkForUpdates'),
+    getTrayShortcutStatus: () =>
+      ipcRenderer.invoke('chronos:system:getTrayShortcutStatus'),
   },
 };
 

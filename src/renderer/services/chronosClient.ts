@@ -46,7 +46,9 @@ function createFallbackClient(): ChronosAPI {
         defaultReminderMinutes: 15,
         notificationsEnabled: true,
         notificationSound: true,
-        minimizeToTray: false,
+        minimizeToTray: true,
+        trayShortcut: 'Alt+Shift+C',
+        trayShortcutEnabled: true,
         autoSyncIntervalMinutes: 5,
         enabledModules: {
           'upcoming-widget': true,
@@ -246,16 +248,33 @@ function createFallbackClient(): ChronosAPI {
         return next;
       },
     },
+    terminals: {
+      create: async () => ({
+        id: 'web-mock',
+        shell: 'powershell' as const,
+        cwd: 'C:\\',
+      }),
+      write: async () => ({ ok: false }),
+      interrupt: async () => ({ ok: false }),
+      kill: async () => ({ ok: false }),
+      pickDirectory: async () => ({ canceled: true }),
+      onOutput: () => () => {},
+      onExit: () => () => {},
+    },
     system: {
       openExternal: async (url: string) => {
         window.open(url, '_blank', 'noopener,noreferrer');
       },
-      getAppVersion: async () => '1.1.0',
+      getAppVersion: async () => '1.2.0',
       checkForUpdates: async () => ({
-        currentVersion: '1.1.0',
-        latestVersion: '1.1.0',
+        currentVersion: '1.2.0',
+        latestVersion: '1.2.0',
         updateAvailable: false,
         releaseUrl: 'https://github.com/GusCfer/chronos-calendar/releases',
+      }),
+      getTrayShortcutStatus: async () => ({
+        registered: false,
+        accelerator: 'Alt+Shift+C',
       }),
     },
   };

@@ -7,6 +7,7 @@ import {
   Download,
   ExternalLink,
   FileUp,
+  Keyboard,
   LogIn,
   Monitor,
   Moon,
@@ -49,13 +50,59 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
-  const [appVersion, setAppVersion] = useState('1.1.0');
+  const [appVersion, setAppVersion] = useState('1.2.0');
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [recordingShortcut, setRecordingShortcut] = useState(false);
+  const [shortcutStatus, setShortcutStatus] = useState<{
+    registered: boolean;
+    accelerator: string;
+  } | null>(null);
 
   useEffect(() => {
     void chronosClient.system.getAppVersion().then(setAppVersion).catch(() => {});
-  }, []);
+    void chronosClient.system
+      .getTrayShortcutStatus()
+      .then(setShortcutStatus)
+      .catch(() => {});
+  }, [settings.trayShortcut, settings.trayShortcutEnabled]);
+
+  useEffect(() => {
+    if (!recordingShortcut) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.key === 'Escape') {
+        setRecordingShortcut(false);
+        return;
+      }
+
+      const ignoreOnlyModifiers = ['Control', 'Shift', 'Alt', 'Meta'];
+      if (ignoreOnlyModifiers.includes(e.key)) return;
+
+      const parts: string[] = [];
+      if (e.ctrlKey) parts.push('Control');
+      if (e.altKey) parts.push('Alt');
+      if (e.shiftKey) parts.push('Shift');
+      if (e.metaKey) parts.push('Super');
+
+      let keyName = e.key;
+      if (keyName === ' ') keyName = 'Space';
+      else if (keyName.length === 1) keyName = keyName.toUpperCase();
+      else if (keyName.startsWith('Arrow')) keyName = keyName.replace('Arrow', '');
+
+      parts.push(keyName);
+      const accelerator = parts.join('+');
+      setRecordingShortcut(false);
+      void updateSettings({ trayShortcut: accelerator, trayShortcutEnabled: true }).then(
+        () => chronosClient.system.getTrayShortcutStatus().then(setShortcutStatus)
+      );
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [recordingShortcut, updateSettings]);
 
   const handleCheckUpdates = async () => {
     setUpdateChecking(true);
@@ -272,6 +319,76 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="w-4 h-4 accent-blue-600"
                   />
                 </label>
+
+                {/* Global Tray Shortcut Configurator */}
+                <div className="p-3.5 rounded-xl bg-surface-subtle border border-line-subtle space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Keyboard className="w-4 h-4 text-accent shrink-0" />
+                      <div>
+                        <div className="text-xs font-semibold text-content-primary">
+                          Atalho global (Minimizar na bandeja / Voltar)
+                        </div>
+                        <div className="text-[11px] text-content-muted">
+                          Funciona de qualquer janela do Windows para esconder ou trazer o Chronos à frente.
+                        </div>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={settings.trayShortcutEnabled}
+                      onChange={(e) =>
+                        void updateSettings({
+                          trayShortcutEnabled: e.target.checked,
+                        })
+                      }
+                      className="w-4 h-4 accent-blue-600 shrink-0"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setRecordingShortcut((v) => !v)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                        recordingShortcut
+                          ? 'bg-accent text-white border-accent animate-pulse'
+                          : 'bg-surface-elevated text-content-primary border-line-strong hover:bg-surface-hover'
+                      }`}
+                    >
+                      {recordingShortcut
+                        ? 'Pressione a combinação desejada... (Esc cancela)'
+                        : `Atalho atual: ${settings.trayShortcut || 'Nenhum'} — Clique para alterar`}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void updateSettings({
+                          trayShortcut: 'Alt+Shift+C',
+                          trayShortcutEnabled: true,
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-content-secondary hover:bg-surface-hover"
+                    >
+                      Padrão (Alt+Shift+C)
+                    </button>
+
+                    {settings.trayShortcutEnabled && shortcutStatus && (
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          shortcutStatus.registered
+                            ? 'text-emerald-500'
+                            : 'text-amber-500'
+                        }`}
+                      >
+                        {shortcutStatus.registered
+                          ? '✓ Ativo no Windows'
+                          : '⚠ Atalho em uso por outro app'}
+                      </span>
+                    )}
+                  </div>
+                </div>
 
                 <div className="p-3.5 rounded-xl bg-surface-subtle border border-line-subtle space-y-2.5">
                   <div className="flex items-center justify-between gap-2">

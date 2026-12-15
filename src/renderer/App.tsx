@@ -12,6 +12,7 @@ import { CalendarModal } from '@renderer/components/CalendarModal';
 import { SettingsModal, type SettingsTab } from '@renderer/components/SettingsModal';
 import { ToastContainer } from '@renderer/components/ToastContainer';
 import { ProjectsWorkspace } from '@renderer/modules/projects/ProjectsWorkspace';
+import { TerminalsWorkspace } from '@renderer/modules/terminals/TerminalsWorkspace';
 
 const CalendarShell: React.FC = () => {
   const {
@@ -29,8 +30,17 @@ const CalendarShell: React.FC = () => {
     updateProjectsState,
   } = useCalendar();
 
-  const [appSection, setAppSection] = useState<'calendar' | 'projects'>('calendar');
+  const [appSection, setAppSection] = useState<'calendar' | 'projects' | 'terminals'>('calendar');
+  const [terminalsMounted, setTerminalsMounted] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+
+  const handleChangeAppSection = useCallback(
+    (section: 'calendar' | 'projects' | 'terminals') => {
+      if (section === 'terminals') setTerminalsMounted(true);
+      setAppSection(section);
+    },
+    []
+  );
   const [eventModalState, setEventModalState] = useState<{
     open: boolean;
     event: CalendarEvent | null;
@@ -168,18 +178,33 @@ const CalendarShell: React.FC = () => {
     <div className="h-screen w-screen flex flex-col bg-surface-base text-content-primary overflow-hidden">
       <Header
         appSection={appSection}
-        onChangeAppSection={setAppSection}
+        onChangeAppSection={handleChangeAppSection}
         onToggleSidebar={() => setSidebarOpen((o) => !o)}
         onOpenSettings={(tab = 'general') => setSettingsModal({ open: true, tab })}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {appSection === 'projects' ? (
+        {appSection === 'projects' && (
           <ProjectsWorkspace
             state={projectsState}
             onChangeState={updateProjectsState}
           />
-        ) : (
+        )}
+
+        {/* Keep TerminalsWorkspace mounted once opened so running shells persist across tab switches */}
+        {terminalsMounted && (
+          <div
+            className={
+              appSection === 'terminals'
+                ? 'flex-1 min-w-0 min-h-0 flex'
+                : 'hidden'
+            }
+          >
+            <TerminalsWorkspace />
+          </div>
+        )}
+
+        {appSection === 'calendar' && (
           <>
             <Sidebar
               open={sidebarOpen}

@@ -82,6 +82,8 @@ export interface AppSettings {
   notificationsEnabled: boolean;
   notificationSound: boolean;
   minimizeToTray: boolean;
+  trayShortcut: string;
+  trayShortcutEnabled: boolean;
   autoSyncIntervalMinutes: number;
   enabledModules: Record<string, boolean>;
   googleAuth: GoogleAuthPublicConfig;
@@ -157,6 +159,29 @@ export interface AppBootstrapData {
   projectsState: ProjectsState;
 }
 
+export interface TerminalCreateInput {
+  shell?: 'powershell' | 'cmd';
+  cwd?: string;
+}
+
+export interface TerminalSessionInfo {
+  id: string;
+  shell: 'powershell' | 'cmd';
+  cwd: string;
+  pid?: number;
+}
+
+export interface TerminalOutputEvent {
+  id: string;
+  data: string;
+  stream: 'stdout' | 'stderr' | 'system';
+}
+
+export interface TerminalExitEvent {
+  id: string;
+  code: number | null;
+}
+
 export interface ChronosAPI {
   bootstrap: () => Promise<AppBootstrapData>;
   calendars: {
@@ -195,9 +220,19 @@ export interface ChronosAPI {
     getState: () => Promise<ProjectsState>;
     saveState: (next: ProjectsState) => Promise<ProjectsState>;
   };
+  terminals: {
+    create: (input?: TerminalCreateInput) => Promise<TerminalSessionInfo>;
+    write: (id: string, input: string) => Promise<{ ok: boolean }>;
+    interrupt: (id: string) => Promise<{ ok: boolean }>;
+    kill: (id: string) => Promise<{ ok: boolean }>;
+    pickDirectory: () => Promise<{ canceled: boolean; path?: string }>;
+    onOutput: (cb: (ev: TerminalOutputEvent) => void) => () => void;
+    onExit: (cb: (ev: TerminalExitEvent) => void) => () => void;
+  };
   system: {
     openExternal: (url: string) => Promise<void>;
     getAppVersion: () => Promise<string>;
     checkForUpdates: () => Promise<UpdateCheckResult>;
+    getTrayShortcutStatus: () => Promise<{ registered: boolean; accelerator: string }>;
   };
 }

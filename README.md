@@ -17,8 +17,10 @@ Software desktop de calendário modular construído com **Electron + React + Typ
 - **Notificações perto do horário**: alertas nativos do Windows + avisos internos no app + opção de manter na bandeja do sistema.
 - **Módulo de Controle de Projetos (v1.1.0)**:
   - **Árvore de Projetos + Visão Geral (Grafo Global)**: crie pastas de projetos, visualize todos os projetos no espaço interativo e conecte projetos arrastando as alças das bolinhas.
-  - **Notas em Markdown + Grafo estilo Obsidian**: editor Markdown com preview ao vivo, `[[wiki-links]]`, backlinks e grafo interativo por projeto (suportando conexões via `[[link]]` e arrastando as bolinhas).
+  - **Notas em Markdown Live Preview + Grafo estilo Obsidian**: edição unificada em tela única (títulos `#`, divisões `---`, checklists clicáveis, negrito, código e `[[wiki-links]]` renderizados na hora) + grafo interativo por projeto.
   - **TO-DO por Categorias/Módulos**: organize tarefas em categorias independentes por projeto com barra de progresso, prioridade, prazo e filtros.
+- **Controle de Terminais em Abas (v1.2.0)**: abra múltiplas abas de **PowerShell** e **CMD**, renomeie abas, escolha a pasta inicial, navegue no histórico (`↑/↓`), interrompa processos (`Ctrl+C`) e mantenha sessões rodando mesmo ao alternar para o Calendário ou Projetos.
+- **Atalho Global da Bandeja (v1.2.0)**: configure qualquer atalho global do Windows (padrão `Alt+Shift+C`) em **Configurações → Geral & Tema** para minimizar o Chronos na bandeja do sistema e trazê-lo de volta instantaneamente de qualquer aplicativo.
 - **Atualização automática de versões anteriores**: o instalador Windows (NSIS) atualiza qualquer versão anterior instalada na máquina preservando todos os dados locais, agendas, projetos e credenciais.
 - **Tema Claro, Escuro e Automático (Sistema)**.
 

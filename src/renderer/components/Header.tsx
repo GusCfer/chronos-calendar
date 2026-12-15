@@ -11,6 +11,7 @@ import {
   Search,
   Settings,
   Sun,
+  Terminal,
   X,
 } from 'lucide-react';
 import { useCalendar } from '@renderer/context/CalendarContext';
@@ -24,8 +25,8 @@ import {
 } from '@shared/dateUtils';
 
 interface HeaderProps {
-  appSection: 'calendar' | 'projects';
-  onChangeAppSection: (section: 'calendar' | 'projects') => void;
+  appSection: 'calendar' | 'projects' | 'terminals';
+  onChangeAppSection: (section: 'calendar' | 'projects' | 'terminals') => void;
   onToggleSidebar: () => void;
   onOpenSettings: (tab?: 'general' | 'google' | 'notifications' | 'modules') => void;
 }
@@ -158,6 +159,18 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <FolderKanban className="w-3.5 h-3.5" />
             <span>Projetos</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeAppSection('terminals')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all ${
+              appSection === 'terminals'
+                ? 'bg-surface-elevated text-accent shadow-sm'
+                : 'text-content-secondary hover:text-content-primary'
+            }`}
+          >
+            <Terminal className="w-3.5 h-3.5" />
+            <span>Terminais</span>
           </button>
         </div>
 

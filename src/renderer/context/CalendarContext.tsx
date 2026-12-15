@@ -65,7 +65,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultReminderMinutes: 15,
   notificationsEnabled: true,
   notificationSound: true,
-  minimizeToTray: false,
+  minimizeToTray: true,
+  trayShortcut: 'Alt+Shift+C',
+  trayShortcutEnabled: true,
   autoSyncIntervalMinutes: 5,
   enabledModules: {
     'upcoming-widget': true,

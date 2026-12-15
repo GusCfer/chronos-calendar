@@ -4,6 +4,7 @@ import {
   app,
   BrowserWindow,
   dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -17,6 +18,7 @@ import type {
   CreateCalendarInput,
   CreateEventInput,
   ProjectsState,
+  TerminalCreateInput,
   UpdateCalendarInput,
   UpdateCheckResult,
   UpdateEventInput,
@@ -25,6 +27,7 @@ import { JsonFileStorage } from './storage/StorageAdapter';
 import { GoogleCalendarProvider } from './sync/GoogleCalendarProvider';
 import { saveBundledGoogleJson } from './sync/googleOAuthConfig';
 import { NotificationScheduler } from './notifications/NotificationScheduler';
+import { TerminalManager } from './terminal/TerminalManager';
 
 const isDevMode =
   process.argv.includes('--dev') || Boolean(process.env.VITE_DEV_SERVER_URL);
@@ -38,6 +41,8 @@ let autoSyncTimer: NodeJS.Timeout | null = null;
 let storage: JsonFileStorage;
 let googleProvider: GoogleCalendarProvider;
 let notificationScheduler: NotificationScheduler;
+let terminalManager: TerminalManager;
+let trayShortcutRegistered = false;
 
 // Required on Windows for native desktop notifications to show app name cleanly
 app.setAppUserModelId('com.chronos.calendar');
@@ -81,6 +86,43 @@ function sendToRenderer(channel: string, payload: unknown): void {
 
 function applyNativeTheme(mode: AppSettings['theme']): void {
   nativeTheme.themeSource = mode;
+}
+
+function toggleWindowVisibility(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused()) {
+    mainWindow.hide();
+  } else {
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+  }
+}
+
+function registerTrayGlobalShortcut(): boolean {
+  globalShortcut.unregisterAll();
+  trayShortcutRegistered = false;
+  const settings = storage.getSettings();
+  const accelerator = (settings.trayShortcut || '').trim();
+  if (!settings.trayShortcutEnabled || !accelerator) {
+    tray?.setToolTip('Chronos Calendar');
+    return false;
+  }
+  try {
+    trayShortcutRegistered = globalShortcut.register(accelerator, () => {
+      toggleWindowVisibility();
+    });
+    tray?.setToolTip(
+      trayShortcutRegistered
+        ? `Chronos Calendar (${accelerator})`
+        : 'Chronos Calendar'
+    );
+  } catch {
+    trayShortcutRegistered = false;
+  }
+  return trayShortcutRegistered;
 }
 
 function restartAutoSyncTimer(): void {
@@ -253,6 +295,12 @@ function registerIpcHandlers(): void {
     if (partial.autoSyncIntervalMinutes !== undefined) {
       restartAutoSyncTimer();
     }
+    if (
+      partial.trayShortcut !== undefined ||
+      partial.trayShortcutEnabled !== undefined
+    ) {
+      registerTrayGlobalShortcut();
+    }
     return getPublicSettings();
   });
 
@@ -323,6 +371,30 @@ function registerIpcHandlers(): void {
     return storage.saveProjectsState(next);
   });
 
+  // Terminals Module
+  ipcMain.handle('chronos:terminals:create', (_e, input?: TerminalCreateInput) => {
+    return terminalManager.create(input);
+  });
+  ipcMain.handle('chronos:terminals:write', (_e, id: string, data: string) => {
+    return { ok: terminalManager.write(id, data) };
+  });
+  ipcMain.handle('chronos:terminals:interrupt', (_e, id: string) => {
+    return { ok: terminalManager.interrupt(id) };
+  });
+  ipcMain.handle('chronos:terminals:kill', (_e, id: string) => {
+    return { ok: terminalManager.kill(id) };
+  });
+  ipcMain.handle('chronos:terminals:pickDirectory', async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Selecionar pasta inicial do terminal',
+      properties: ['openDirectory'],
+    });
+    if (res.canceled || res.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    return { canceled: false, path: res.filePaths[0] };
+  });
+
   // System & Auto-update check via GitHub Releases
   ipcMain.handle('chronos:system:openExternal', async (_e, url: string) => {
     if (url.startsWith('https://') || url.startsWith('http://')) {
@@ -331,6 +403,11 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('chronos:system:getAppVersion', () => app.getVersion());
+
+  ipcMain.handle('chronos:system:getTrayShortcutStatus', () => ({
+    registered: trayShortcutRegistered,
+    accelerator: storage.getSettings().trayShortcut || '',
+  }));
 
   ipcMain.handle('chronos:system:checkForUpdates', async (): Promise<UpdateCheckResult> => {
     const currentVersion = app.getVersion();
@@ -400,9 +477,15 @@ app.whenReady().then(() => {
     }
   );
 
+  terminalManager = new TerminalManager(
+    (ev) => sendToRenderer('chronos:terminals:output', ev),
+    (ev) => sendToRenderer('chronos:terminals:exit', ev)
+  );
+
   registerIpcHandlers();
   mainWindow = createMainWindow();
   tray = createTrayIcon();
+  registerTrayGlobalShortcut();
   notificationScheduler.start();
   restartAutoSyncTimer();
 
@@ -422,6 +505,8 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  globalShortcut.unregisterAll();
+  terminalManager?.killAll();
   notificationScheduler?.stop();
   if (autoSyncTimer) {
     clearInterval(autoSyncTimer);
