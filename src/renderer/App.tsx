@@ -11,6 +11,7 @@ import { EventModal, type EventDraft } from '@renderer/components/EventModal';
 import { CalendarModal } from '@renderer/components/CalendarModal';
 import { SettingsModal, type SettingsTab } from '@renderer/components/SettingsModal';
 import { ToastContainer } from '@renderer/components/ToastContainer';
+import { ProjectsWorkspace } from '@renderer/modules/projects/ProjectsWorkspace';
 
 const CalendarShell: React.FC = () => {
   const {
@@ -24,8 +25,11 @@ const CalendarShell: React.FC = () => {
     setAnchorDate,
     goToToday,
     updateEvent,
+    projectsState,
+    updateProjectsState,
   } = useCalendar();
 
+  const [appSection, setAppSection] = useState<'calendar' | 'projects'>('calendar');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [eventModalState, setEventModalState] = useState<{
     open: boolean;
@@ -113,14 +117,19 @@ const CalendarShell: React.FC = () => {
       ) {
         return;
       } else if (key === 'w') {
+        setAppSection('calendar');
         setActiveView('week');
       } else if (key === 'm') {
+        setAppSection('calendar');
         setActiveView('month');
       } else if (key === 'y') {
+        setAppSection('calendar');
         setActiveView('year');
+      } else if (key === 'p') {
+        setAppSection((s) => (s === 'calendar' ? 'projects' : 'calendar'));
       } else if (key === 't') {
         goToToday();
-      } else if (key === 'n') {
+      } else if (key === 'n' && appSection === 'calendar') {
         e.preventDefault();
         openNewEventModal();
       }
@@ -135,6 +144,7 @@ const CalendarShell: React.FC = () => {
     setActiveView,
     goToToday,
     openNewEventModal,
+    appSection,
   ]);
 
   const activeCustomView = useMemo(() => {
@@ -157,70 +167,81 @@ const CalendarShell: React.FC = () => {
   return (
     <div className="h-screen w-screen flex flex-col bg-surface-base text-content-primary overflow-hidden">
       <Header
+        appSection={appSection}
+        onChangeAppSection={setAppSection}
         onToggleSidebar={() => setSidebarOpen((o) => !o)}
         onOpenSettings={(tab = 'general') => setSettingsModal({ open: true, tab })}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        <Sidebar
-          open={sidebarOpen}
-          onNewEvent={() => openNewEventModal()}
-          onNewCalendar={() => setCalendarModalState({ open: true, calendar: null })}
-          onEditCalendar={(cal) => setCalendarModalState({ open: true, calendar: cal })}
-          onEditEvent={openEditEventModal}
-          onCreateEventDraft={openNewEventModal}
-        />
-
-        <main className="flex-1 min-w-0 min-h-0 overflow-hidden">
-          {activeView === 'week' && (
-            <WeekView
-              anchorDate={anchorDate}
-              weekStartsOn={settings.weekStartsOn}
-              calendars={calendars}
-              events={visibleEvents}
-              onCreateDraft={openNewEventModal}
+        {appSection === 'projects' ? (
+          <ProjectsWorkspace
+            state={projectsState}
+            onChangeState={updateProjectsState}
+          />
+        ) : (
+          <>
+            <Sidebar
+              open={sidebarOpen}
+              onNewEvent={() => openNewEventModal()}
+              onNewCalendar={() => setCalendarModalState({ open: true, calendar: null })}
+              onEditCalendar={(cal) => setCalendarModalState({ open: true, calendar: cal })}
               onEditEvent={openEditEventModal}
-              onQuickUpdateEvent={handleQuickUpdateEvent}
+              onCreateEventDraft={openNewEventModal}
             />
-          )}
 
-          {activeView === 'month' && (
-            <MonthView
-              anchorDate={anchorDate}
-              weekStartsOn={settings.weekStartsOn}
-              calendars={calendars}
-              events={visibleEvents}
-              onCreateDraft={openNewEventModal}
-              onEditEvent={openEditEventModal}
-              onJumpToDayInWeek={handleJumpToDayInWeek}
-            />
-          )}
+            <main className="flex-1 min-w-0 min-h-0 overflow-hidden">
+              {activeView === 'week' && (
+                <WeekView
+                  anchorDate={anchorDate}
+                  weekStartsOn={settings.weekStartsOn}
+                  calendars={calendars}
+                  events={visibleEvents}
+                  onCreateDraft={openNewEventModal}
+                  onEditEvent={openEditEventModal}
+                  onQuickUpdateEvent={handleQuickUpdateEvent}
+                />
+              )}
 
-          {activeView === 'year' && (
-            <YearView
-              anchorDate={anchorDate}
-              weekStartsOn={settings.weekStartsOn}
-              calendars={calendars}
-              events={visibleEvents}
-              onSelectMonth={handleSelectMonthFromYear}
-              onJumpToDayInWeek={handleJumpToDayInWeek}
-              onCreateDraft={openNewEventModal}
-              onEditEvent={openEditEventModal}
-            />
-          )}
+              {activeView === 'month' && (
+                <MonthView
+                  anchorDate={anchorDate}
+                  weekStartsOn={settings.weekStartsOn}
+                  calendars={calendars}
+                  events={visibleEvents}
+                  onCreateDraft={openNewEventModal}
+                  onEditEvent={openEditEventModal}
+                  onJumpToDayInWeek={handleJumpToDayInWeek}
+                />
+              )}
 
-          {activeCustomView && (
-            <activeCustomView.component
-              calendars={calendars}
-              events={visibleEvents}
-              anchorDate={anchorDate}
-              activeView={activeView}
-              onSelectDate={handleJumpToDayInWeek}
-              onEditEvent={openEditEventModal}
-              onCreateEvent={openNewEventModal}
-            />
-          )}
-        </main>
+              {activeView === 'year' && (
+                <YearView
+                  anchorDate={anchorDate}
+                  weekStartsOn={settings.weekStartsOn}
+                  calendars={calendars}
+                  events={visibleEvents}
+                  onSelectMonth={handleSelectMonthFromYear}
+                  onJumpToDayInWeek={handleJumpToDayInWeek}
+                  onCreateDraft={openNewEventModal}
+                  onEditEvent={openEditEventModal}
+                />
+              )}
+
+              {activeCustomView && (
+                <activeCustomView.component
+                  calendars={calendars}
+                  events={visibleEvents}
+                  anchorDate={anchorDate}
+                  activeView={activeView}
+                  onSelectDate={handleJumpToDayInWeek}
+                  onEditEvent={openEditEventModal}
+                  onCreateEvent={openNewEventModal}
+                />
+              )}
+            </main>
+          </>
+        )}
       </div>
 
       {eventModalState.open && (

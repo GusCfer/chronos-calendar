@@ -16,7 +16,9 @@ import type {
   AppSettings,
   CreateCalendarInput,
   CreateEventInput,
+  ProjectsState,
   UpdateCalendarInput,
+  UpdateCheckResult,
   UpdateEventInput,
 } from '../shared/types';
 import { JsonFileStorage } from './storage/StorageAdapter';
@@ -51,12 +53,23 @@ function getPublicSettings(): AppSettings {
   };
 }
 
+function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 function buildBootstrapData(): AppBootstrapData {
   return {
     calendars: storage.getCalendars(),
     events: storage.getEvents(),
     settings: getPublicSettings(),
     syncStatus: googleProvider.getStatus(),
+    projectsState: storage.getProjectsState(),
   };
 }
 
@@ -304,10 +317,67 @@ function registerIpcHandlers(): void {
     return { ok: true };
   });
 
-  // System
+  // Projects Module
+  ipcMain.handle('chronos:projects:getState', () => storage.getProjectsState());
+  ipcMain.handle('chronos:projects:saveState', (_e, next: ProjectsState) => {
+    return storage.saveProjectsState(next);
+  });
+
+  // System & Auto-update check via GitHub Releases
   ipcMain.handle('chronos:system:openExternal', async (_e, url: string) => {
     if (url.startsWith('https://') || url.startsWith('http://')) {
       await shell.openExternal(url);
+    }
+  });
+
+  ipcMain.handle('chronos:system:getAppVersion', () => app.getVersion());
+
+  ipcMain.handle('chronos:system:checkForUpdates', async (): Promise<UpdateCheckResult> => {
+    const currentVersion = app.getVersion();
+    const repoReleasesUrl = 'https://github.com/GusCfer/chronos-calendar/releases';
+    try {
+      const res = await fetch(
+        'https://api.github.com/repos/GusCfer/chronos-calendar/releases/latest',
+        {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'Chronos-Calendar-Desktop',
+          },
+        }
+      );
+      if (!res.ok) {
+        return {
+          currentVersion,
+          latestVersion: currentVersion,
+          updateAvailable: false,
+          releaseUrl: repoReleasesUrl,
+          error: `GitHub respondeu HTTP ${res.status}`,
+        };
+      }
+      const data = (await res.json()) as {
+        tag_name?: string;
+        html_url?: string;
+        body?: string;
+        assets?: Array<{ name?: string; browser_download_url?: string }>;
+      };
+      const latestVersion = (data.tag_name ?? currentVersion).replace(/^v/i, '');
+      const exeAsset = data.assets?.find((a) => a.name?.toLowerCase().endsWith('.exe'));
+      return {
+        currentVersion,
+        latestVersion,
+        updateAvailable: compareSemver(latestVersion, currentVersion) > 0,
+        releaseUrl: data.html_url || repoReleasesUrl,
+        downloadUrl: exeAsset?.browser_download_url,
+        releaseNotes: data.body,
+      };
+    } catch (err) {
+      return {
+        currentVersion,
+        latestVersion: currentVersion,
+        updateAvailable: false,
+        releaseUrl: repoReleasesUrl,
+        error: err instanceof Error ? err.message : 'Falha ao consultar atualizações.',
+      };
     }
   });
 }

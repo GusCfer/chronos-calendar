@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AppNotificationPayload,
   AppSettings,
@@ -7,6 +7,7 @@ import type {
   CalendarViewType,
   CreateCalendarInput,
   CreateEventInput,
+  ProjectsState,
   SyncStatus,
   ThemeMode,
   UpdateCalendarInput,
@@ -29,6 +30,8 @@ interface CalendarContextValue {
   visibleEvents: CalendarEvent[];
   settings: AppSettings;
   syncStatus: SyncStatus;
+  projectsState: ProjectsState;
+  updateProjectsState: (next: ProjectsState) => void;
   activeView: CalendarViewType;
   anchorDate: Date;
   searchQuery: string;
@@ -92,6 +95,15 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     state: 'idle',
     pendingChanges: 0,
   });
+  const [projectsState, setProjectsState] = useState<ProjectsState>({
+    projects: [],
+    projectLinks: [],
+    notes: [],
+    noteLinks: [],
+    todoCategories: [],
+    todoItems: [],
+  });
+  const projectsSaveTimer = useRef<number | null>(null);
   const [activeView, setActiveViewState] = useState<CalendarViewType>('week');
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [searchQuery, setSearchQuery] = useState('');
@@ -126,6 +138,9 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setEvents(data.events);
         setSettings(data.settings);
         setSyncStatus(data.syncStatus);
+        if (data.projectsState) {
+          setProjectsState(data.projectsState);
+        }
         setActiveViewState(data.settings.defaultView || 'week');
         setLoading(false);
       })
@@ -281,6 +296,16 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     await chronosClient.notifications.sendTest();
   }, []);
 
+  const updateProjectsState = useCallback((next: ProjectsState) => {
+    setProjectsState(next);
+    if (projectsSaveTimer.current !== null) {
+      window.clearTimeout(projectsSaveTimer.current);
+    }
+    projectsSaveTimer.current = window.setTimeout(() => {
+      void chronosClient.projects.saveState(next);
+    }, 180);
+  }, []);
+
   const visibleEvents = useMemo(() => {
     const visibleCalIds = new Set(calendars.filter((c) => c.visible).map((c) => c.id));
     const q = searchQuery.trim().toLowerCase();
@@ -304,6 +329,8 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       visibleEvents,
       settings,
       syncStatus,
+      projectsState,
+      updateProjectsState,
       activeView,
       anchorDate,
       searchQuery,
@@ -336,6 +363,8 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       visibleEvents,
       settings,
       syncStatus,
+      projectsState,
+      updateProjectsState,
       activeView,
       anchorDate,
       searchQuery,

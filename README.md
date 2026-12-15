@@ -15,6 +15,11 @@ Software desktop de calendário modular construído com **Electron + React + Typ
   - Funciona imediatamente offline (armazenamento local) e sincroniza bidirecionalmente com 1 clique no botão **Entrar com Google**.
   - As credenciais do aplicativo ficam embutidas em `google-oauth.json` (carregado por [googleOAuthConfig.ts](src/main/sync/googleOAuthConfig.ts)) e os tokens da conta ficam criptografados com `Electron safeStorage`.
 - **Notificações perto do horário**: alertas nativos do Windows + avisos internos no app + opção de manter na bandeja do sistema.
+- **Módulo de Controle de Projetos (v1.1.0)**:
+  - **Árvore de Projetos + Visão Geral (Grafo Global)**: crie pastas de projetos, visualize todos os projetos no espaço interativo e conecte projetos arrastando as alças das bolinhas.
+  - **Notas em Markdown + Grafo estilo Obsidian**: editor Markdown com preview ao vivo, `[[wiki-links]]`, backlinks e grafo interativo por projeto (suportando conexões via `[[link]]` e arrastando as bolinhas).
+  - **TO-DO por Categorias/Módulos**: organize tarefas em categorias independentes por projeto com barra de progresso, prioridade, prazo e filtros.
+- **Atualização automática de versões anteriores**: o instalador Windows (NSIS) atualiza qualquer versão anterior instalada na máquina preservando todos os dados locais, agendas, projetos e credenciais.
 - **Tema Claro, Escuro e Automático (Sistema)**.
 
 ## Arquitetura Modular (pronta para futuras funcionalidades)

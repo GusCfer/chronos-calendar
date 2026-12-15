@@ -1,3 +1,6 @@
+import type { ProjectsState, UpdateCheckResult } from './projectTypes';
+export * from './projectTypes';
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type CalendarViewType = 'week' | 'month' | 'year' | string;
@@ -151,6 +154,7 @@ export interface AppBootstrapData {
   events: CalendarEvent[];
   settings: AppSettings;
   syncStatus: SyncStatus;
+  projectsState: ProjectsState;
 }
 
 export interface ChronosAPI {
@@ -187,7 +191,13 @@ export interface ChronosAPI {
     onStatusChanged: (cb: (status: SyncStatus) => void) => () => void;
     onDataUpdated: (cb: (data: AppBootstrapData) => void) => () => void;
   };
+  projects: {
+    getState: () => Promise<ProjectsState>;
+    saveState: (next: ProjectsState) => Promise<ProjectsState>;
+  };
   system: {
     openExternal: (url: string) => Promise<void>;
+    getAppVersion: () => Promise<string>;
+    checkForUpdates: () => Promise<UpdateCheckResult>;
   };
 }

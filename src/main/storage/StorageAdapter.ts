@@ -9,6 +9,7 @@ import type {
   CreateCalendarInput,
   CreateEventInput,
   GoogleTokens,
+  ProjectsState,
   UpdateCalendarInput,
   UpdateEventInput,
 } from '../../shared/types';
@@ -18,6 +19,7 @@ export interface DatabaseSchema {
   calendars: CalendarAgenda[];
   events: CalendarEvent[];
   settings: AppSettings;
+  projectsState: ProjectsState;
 }
 
 export interface StorageAdapter {
@@ -45,6 +47,9 @@ export interface StorageAdapter {
   getGoogleTokens(): GoogleTokens | null;
   saveGoogleTokens(tokens: GoogleTokens | null): void;
   getPendingChangesCount(): number;
+
+  getProjectsState(): ProjectsState;
+  saveProjectsState(state: ProjectsState): ProjectsState;
 }
 
 function createDefaultSettings(): AppSettings {
@@ -67,6 +72,113 @@ function createDefaultSettings(): AppSettings {
       clientSecret: '',
       connected: false,
     },
+  };
+}
+
+function createDefaultProjectsState(): ProjectsState {
+  const now = new Date().toISOString();
+  const demoProjectId = 'proj-chronos';
+  const noteOverviewId = 'note-visao-geral';
+  const noteArchId = 'note-arquitetura';
+  const noteIdeasId = 'note-ideias';
+  const catCoreId = 'cat-core';
+  const catModuleId = 'cat-modulo-projetos';
+
+  return {
+    projects: [
+      {
+        id: demoProjectId,
+        name: 'Meu Primeiro Projeto',
+        description:
+          'Projeto inicial de exemplo — crie notas em Markdown conectadas e listas de TO-DO por categoria.',
+        color: '#4F46E5',
+        x: 340,
+        y: 220,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    projectLinks: [],
+    notes: [
+      {
+        id: noteOverviewId,
+        projectId: demoProjectId,
+        folder: '',
+        title: 'Visão Geral',
+        content: `# Visão Geral do Projeto\n\nBem-vindo ao módulo de **Controle de Projetos** do Chronos!\n\n- Use \`[[Nome da Nota]]\` para conectar notas automaticamente no grafo.\n- Consulte [[Arquitetura]] e [[Ideias Futuras]] para ver as conexões no gráfico.\n- Você também pode **arrastar as bolinhas** no grafo para criar novas conexões!\n`,
+        x: 240,
+        y: 180,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: noteArchId,
+        projectId: demoProjectId,
+        folder: 'Documentação',
+        title: 'Arquitetura',
+        content: `# Arquitetura\n\nLigado a [[Visão Geral]].\n\n## Módulos\n- [x] Calendário + Google Sync\n- [x] Controle de Projetos\n- [ ] Próximas expansões em [[Ideias Futuras]]\n`,
+        x: 490,
+        y: 120,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: noteIdeasId,
+        projectId: demoProjectId,
+        folder: 'Documentação',
+        title: 'Ideias Futuras',
+        content: `# Ideias Futuras\n\nRelacionado à [[Visão Geral]] e [[Arquitetura]].\n\nAnote aqui novos módulos, referências e decisões técnicas.\n`,
+        x: 480,
+        y: 310,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    noteLinks: [],
+    todoCategories: [
+      {
+        id: catCoreId,
+        projectId: demoProjectId,
+        name: 'Geral / Planejamento',
+        description: 'Tarefas principais e definição do projeto',
+        color: '#2563EB',
+        order: 0,
+        createdAt: now,
+      },
+      {
+        id: catModuleId,
+        projectId: demoProjectId,
+        name: 'Novo Módulo',
+        description: 'Exemplo de categoria separada para desenvolver um módulo novo',
+        color: '#059669',
+        order: 1,
+        createdAt: now,
+      },
+    ],
+    todoItems: [
+      {
+        id: crypto.randomUUID(),
+        projectId: demoProjectId,
+        categoryId: catCoreId,
+        title: 'Explorar o grafo de notas conectadas',
+        description: 'Experimente arrastar a alça de conexão de uma bolinha até outra.',
+        completed: false,
+        priority: 'medium',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: crypto.randomUUID(),
+        projectId: demoProjectId,
+        categoryId: catModuleId,
+        title: 'Definir escopo do novo módulo',
+        description: 'Separar entregas por categoria facilita acompanhar o progresso.',
+        completed: false,
+        priority: 'high',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
   };
 }
 
@@ -181,10 +293,11 @@ function createSeedData(): DatabaseSchema {
   ];
 
   return {
-    version: 1,
+    version: 2,
     calendars,
     events,
     settings: createDefaultSettings(),
+    projectsState: createDefaultProjectsState(),
   };
 }
 
@@ -223,11 +336,36 @@ export class JsonFileStorage implements StorageAdapter {
           ...(parsed.settings?.googleAuth ?? {}),
         },
       };
+      const defaultProjects = createDefaultProjectsState();
+      const projectsState: ProjectsState = parsed.projectsState
+        ? {
+            projects: Array.isArray(parsed.projectsState.projects)
+              ? parsed.projectsState.projects
+              : [],
+            projectLinks: Array.isArray(parsed.projectsState.projectLinks)
+              ? parsed.projectsState.projectLinks
+              : [],
+            notes: Array.isArray(parsed.projectsState.notes)
+              ? parsed.projectsState.notes
+              : [],
+            noteLinks: Array.isArray(parsed.projectsState.noteLinks)
+              ? parsed.projectsState.noteLinks
+              : [],
+            todoCategories: Array.isArray(parsed.projectsState.todoCategories)
+              ? parsed.projectsState.todoCategories
+              : [],
+            todoItems: Array.isArray(parsed.projectsState.todoItems)
+              ? parsed.projectsState.todoItems
+              : [],
+          }
+        : defaultProjects;
+
       return {
-        version: parsed.version ?? 1,
+        version: Math.max(2, parsed.version ?? 1),
         calendars: Array.isArray(parsed.calendars) ? parsed.calendars : [],
         events: Array.isArray(parsed.events) ? parsed.events : [],
         settings: mergedSettings,
+        projectsState,
       };
     } catch {
       const backup = `${this.dataFile}.corrupted.${Date.now()}`;
@@ -602,5 +740,15 @@ export class JsonFileStorage implements StorageAdapter {
       e.syncState.startsWith('pending_')
     ).length;
     return pendingCal + pendingEv;
+  }
+
+  getProjectsState(): ProjectsState {
+    return this.db.projectsState;
+  }
+
+  saveProjectsState(state: ProjectsState): ProjectsState {
+    this.db.projectsState = state;
+    this.persist();
+    return this.db.projectsState;
   }
 }

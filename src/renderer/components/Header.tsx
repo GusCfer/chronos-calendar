@@ -1,8 +1,10 @@
 import React, { useMemo } from 'react';
 import {
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   CloudOff,
+  FolderKanban,
   Menu,
   Moon,
   RefreshCw,
@@ -22,11 +24,15 @@ import {
 } from '@shared/dateUtils';
 
 interface HeaderProps {
+  appSection: 'calendar' | 'projects';
+  onChangeAppSection: (section: 'calendar' | 'projects') => void;
   onToggleSidebar: () => void;
   onOpenSettings: (tab?: 'general' | 'google' | 'notifications' | 'modules') => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
+  appSection,
+  onChangeAppSection,
   onToggleSidebar,
   onOpenSettings,
 }) => {
@@ -102,18 +108,20 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="h-14 shrink-0 border-b border-line-subtle bg-surface-base px-3.5 flex items-center justify-between gap-3">
-      {/* Left: Brand + Date Navigation */}
+      {/* Left: Brand + Section Switcher + Calendar Navigation */}
       <div className="flex items-center gap-2 min-w-0">
-        <button
-          type="button"
-          onClick={onToggleSidebar}
-          className="p-2 rounded-lg text-content-secondary hover:bg-surface-hover hover:text-content-primary transition-colors"
-          title="Alternar barra lateral"
-        >
-          <Menu className="w-4 h-4" />
-        </button>
+        {appSection === 'calendar' && (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            className="p-2 rounded-lg text-content-secondary hover:bg-surface-hover hover:text-content-primary transition-colors"
+            title="Alternar barra lateral"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+        )}
 
-        <div className="flex items-center gap-2 mr-2">
+        <div className="flex items-center gap-2 mr-1">
           <img
             src="./logo.png"
             alt="Chronos Calendar"
@@ -125,88 +133,125 @@ export const Header: React.FC<HeaderProps> = ({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={goToToday}
-          className="px-3 py-1.5 rounded-lg border border-line-strong text-xs font-semibold text-content-primary hover:bg-surface-hover transition-colors"
-        >
-          Hoje
-        </button>
-
-        <div className="flex items-center gap-0.5">
+        {/* Main Workspace Switcher: Calendário | Projetos */}
+        <div className="inline-flex items-center p-0.5 rounded-xl bg-surface-subtle border border-line-subtle mr-1">
           <button
             type="button"
-            onClick={() => handleNavigate(-1)}
-            className="p-1.5 rounded-lg text-content-secondary hover:bg-surface-hover hover:text-content-primary transition-colors"
-            title="Período anterior"
+            onClick={() => onChangeAppSection('calendar')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all ${
+              appSection === 'calendar'
+                ? 'bg-surface-elevated text-accent shadow-sm'
+                : 'text-content-secondary hover:text-content-primary'
+            }`}
           >
-            <ChevronLeft className="w-4 h-4" />
+            <CalendarDays className="w-3.5 h-3.5" />
+            <span>Calendário</span>
           </button>
           <button
             type="button"
-            onClick={() => handleNavigate(1)}
-            className="p-1.5 rounded-lg text-content-secondary hover:bg-surface-hover hover:text-content-primary transition-colors"
-            title="Próximo período"
+            onClick={() => onChangeAppSection('projects')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all ${
+              appSection === 'projects'
+                ? 'bg-surface-elevated text-accent shadow-sm'
+                : 'text-content-secondary hover:text-content-primary'
+            }`}
           >
-            <ChevronRight className="w-4 h-4" />
+            <FolderKanban className="w-3.5 h-3.5" />
+            <span>Projetos</span>
           </button>
         </div>
 
-        <h1 className="text-base font-bold text-content-primary truncate ml-1">
-          {periodTitle}
-        </h1>
-      </div>
+        {appSection === 'calendar' && (
+          <>
+            <button
+              type="button"
+              onClick={goToToday}
+              className="px-3 py-1.5 rounded-lg border border-line-strong text-xs font-semibold text-content-primary hover:bg-surface-hover transition-colors"
+            >
+              Hoje
+            </button>
 
-      {/* Center: Search */}
-      <div className="hidden md:flex items-center relative w-56 lg:w-64">
-        <Search className="w-3.5 h-3.5 text-content-muted absolute left-3 pointer-events-none" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Buscar eventos..."
-          className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-surface-subtle border border-line-subtle text-xs text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent transition-colors"
-        />
-        {searchQuery && (
-          <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            className="absolute right-2 text-content-muted hover:text-content-primary"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => handleNavigate(-1)}
+                className="p-1.5 rounded-lg text-content-secondary hover:bg-surface-hover hover:text-content-primary transition-colors"
+                title="Período anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigate(1)}
+                className="p-1.5 rounded-lg text-content-secondary hover:bg-surface-hover hover:text-content-primary transition-colors"
+                title="Próximo período"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <h1 className="text-base font-bold text-content-primary truncate ml-1">
+              {periodTitle}
+            </h1>
+          </>
         )}
       </div>
 
+      {/* Center: Search (Calendar mode) */}
+      {appSection === 'calendar' ? (
+        <div className="hidden md:flex items-center relative w-52 lg:w-60">
+          <Search className="w-3.5 h-3.5 text-content-muted absolute left-3 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Buscar eventos..."
+            className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-surface-subtle border border-line-subtle text-xs text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent transition-colors"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2 text-content-muted hover:text-content-primary"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex-1" />
+      )}
+
       {/* Right: View Switcher + Google Sync + Theme + Settings */}
       <div className="flex items-center gap-2 shrink-0">
-        {/* View Switcher */}
-        <div className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-line-subtle">
-          {(
-            [
-              { id: 'week', label: 'Semana' },
-              { id: 'month', label: 'Mês' },
-              { id: 'year', label: 'Ano' },
-              ...customViews.map((v) => ({ id: v.id, label: v.label })),
-            ] as Array<{ id: string; label: string }>
-          ).map((tab) => {
-            const active = activeView === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveView(tab.id)}
-                className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
-                  active
-                    ? 'bg-surface-elevated text-accent shadow-sm'
-                    : 'text-content-secondary hover:text-content-primary'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        {appSection === 'calendar' && (
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-surface-subtle border border-line-subtle">
+            {(
+              [
+                { id: 'week', label: 'Semana' },
+                { id: 'month', label: 'Mês' },
+                { id: 'year', label: 'Ano' },
+                ...customViews.map((v) => ({ id: v.id, label: v.label })),
+              ] as Array<{ id: string; label: string }>
+            ).map((tab) => {
+              const active = activeView === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveView(tab.id)}
+                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-all ${
+                    active
+                      ? 'bg-surface-elevated text-accent shadow-sm'
+                      : 'text-content-secondary hover:text-content-primary'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Google Sync Button */}
         {googleConnected ? (

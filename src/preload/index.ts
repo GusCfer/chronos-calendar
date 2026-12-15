@@ -6,6 +6,7 @@ import type {
   ChronosAPI,
   CreateCalendarInput,
   CreateEventInput,
+  ProjectsState,
   SyncStatus,
   UpdateCalendarInput,
   UpdateEventInput,
@@ -70,8 +71,16 @@ const chronosApi: ChronosAPI = {
     },
   },
 
+  projects: {
+    getState: () => ipcRenderer.invoke('chronos:projects:getState'),
+    saveState: (next: ProjectsState) =>
+      ipcRenderer.invoke('chronos:projects:saveState', next),
+  },
+
   system: {
     openExternal: (url: string) => ipcRenderer.invoke('chronos:system:openExternal', url),
+    getAppVersion: () => ipcRenderer.invoke('chronos:system:getAppVersion'),
+    checkForUpdates: () => ipcRenderer.invoke('chronos:system:checkForUpdates'),
   },
 };
 

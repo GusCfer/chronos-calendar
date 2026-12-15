@@ -6,6 +6,7 @@ import type {
   ChronosAPI,
   CreateCalendarInput,
   CreateEventInput,
+  ProjectsState,
   SyncStatus,
   UpdateCalendarInput,
   UpdateEventInput,
@@ -59,6 +60,14 @@ function createFallbackClient(): ChronosAPI {
         },
       },
       syncStatus: { state: 'idle', pendingChanges: 0 },
+      projectsState: {
+        projects: [],
+        projectLinks: [],
+        notes: [],
+        noteLinks: [],
+        todoCategories: [],
+        todoItems: [],
+      },
     };
     localStorage.setItem(FALLBACK_KEY, JSON.stringify(initial));
     return initial;
@@ -220,10 +229,34 @@ function createFallbackClient(): ChronosAPI {
       onStatusChanged: () => () => {},
       onDataUpdated: () => () => {},
     },
+    projects: {
+      getState: async () =>
+        load().projectsState ?? {
+          projects: [],
+          projectLinks: [],
+          notes: [],
+          noteLinks: [],
+          todoCategories: [],
+          todoItems: [],
+        },
+      saveState: async (next: ProjectsState) => {
+        const db = load();
+        db.projectsState = next;
+        save(db);
+        return next;
+      },
+    },
     system: {
       openExternal: async (url: string) => {
         window.open(url, '_blank', 'noopener,noreferrer');
       },
+      getAppVersion: async () => '1.1.0',
+      checkForUpdates: async () => ({
+        currentVersion: '1.1.0',
+        latestVersion: '1.1.0',
+        updateAvailable: false,
+        releaseUrl: 'https://github.com/GusCfer/chronos-calendar/releases',
+      }),
     },
   };
 }

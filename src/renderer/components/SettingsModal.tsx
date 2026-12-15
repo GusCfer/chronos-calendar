@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   Blocks,
   CheckCircle2,
   Cloud,
+  Download,
   ExternalLink,
   FileUp,
   LogIn,
@@ -15,7 +16,7 @@ import {
   Unplug,
   X,
 } from 'lucide-react';
-import type { ThemeMode } from '@shared/types';
+import type { ThemeMode, UpdateCheckResult } from '@shared/types';
 import { useCalendar } from '@renderer/context/CalendarContext';
 import { moduleRegistry } from '@renderer/core/moduleRegistry';
 import { chronosClient } from '@renderer/services/chronosClient';
@@ -48,6 +49,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [appVersion, setAppVersion] = useState('1.1.0');
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+
+  useEffect(() => {
+    void chronosClient.system.getAppVersion().then(setAppVersion).catch(() => {});
+  }, []);
+
+  const handleCheckUpdates = async () => {
+    setUpdateChecking(true);
+    try {
+      const res = await chronosClient.system.checkForUpdates();
+      setUpdateInfo(res);
+    } finally {
+      setUpdateChecking(false);
+    }
+  };
 
   const allModules = moduleRegistry.getAll();
   const googleConfigured = Boolean(settings.googleAuth.configured);
@@ -254,6 +272,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="w-4 h-4 accent-blue-600"
                   />
                 </label>
+
+                <div className="p-3.5 rounded-xl bg-surface-subtle border border-line-subtle space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-content-primary">
+                        Versão do Aplicativo: v{appVersion}
+                      </div>
+                      <div className="text-[11px] text-content-muted">
+                        O instalador atualiza automaticamente qualquer versão anterior sem perder seus dados.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCheckUpdates}
+                      disabled={updateChecking}
+                      className="px-3 py-1.5 rounded-lg border border-line-strong hover:bg-surface-hover text-xs font-semibold text-content-primary inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${updateChecking ? 'animate-spin' : ''}`}
+                      />
+                      {updateChecking ? 'Verificando...' : 'Verificar atualização'}
+                    </button>
+                  </div>
+
+                  {updateInfo && (
+                    <div className="text-xs pt-2 border-t border-line-subtle flex items-center justify-between gap-2">
+                      {updateInfo.updateAvailable ? (
+                        <>
+                          <span className="text-emerald-500 font-semibold">
+                            Nova versão v{updateInfo.latestVersion} disponível!
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void chronosClient.system.openExternal(
+                                updateInfo.downloadUrl || updateInfo.releaseUrl
+                              )
+                            }
+                            className="px-3 py-1 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Baixar v{updateInfo.latestVersion}
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-content-secondary">
+                          {updateInfo.error
+                            ? `Aviso: ${updateInfo.error}`
+                            : `Você já está na versão mais recente (v${updateInfo.currentVersion}).`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
               </>
             )}
 
