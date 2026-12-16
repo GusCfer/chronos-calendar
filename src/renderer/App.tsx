@@ -184,22 +184,35 @@ const CalendarShell: React.FC = () => {
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {appSection === 'projects' && (
+        {/* Keep ProjectsWorkspace & TodoWorkspace mounted so expanded folders, open notes, and active tabs persist across section switches */}
+        <div
+          className={
+            appSection === 'projects'
+              ? 'flex-1 min-w-0 min-h-0 flex'
+              : 'hidden'
+          }
+        >
           <ProjectsWorkspace
             state={projectsState}
             notesStorageDir={settings.notesStorageDir}
             onOpenStorageSettings={() => setSettingsModal({ open: true, tab: 'general' })}
             onChangeState={updateProjectsState}
           />
-        )}
+        </div>
 
-        {appSection === 'todos' && (
+        <div
+          className={
+            appSection === 'todos'
+              ? 'flex-1 min-w-0 min-h-0 flex'
+              : 'hidden'
+          }
+        >
           <TodoWorkspace
             todos={todos}
             weekStartsOn={settings.weekStartsOn}
             onChangeTodos={updateTodos}
           />
-        )}
+        </div>
 
         {appSection === 'calendar' && (
           <>
