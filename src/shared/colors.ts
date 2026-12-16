@@ -54,33 +54,39 @@ function parseHexRgb(hex: string): [number, number, number] | null {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
-export function googleEventColorIdToHex(
-  colorId?: string,
-  remotePalette?: Record<string, { background: string; foreground?: string }>
-): string | undefined {
+export function googleEventColorIdToHex(colorId?: string): string | undefined {
   if (!colorId) return undefined;
-  const fromRemote = remotePalette?.[colorId]?.background;
-  if (fromRemote) return fromRemote;
-  return GOOGLE_EVENT_COLORS[colorId]?.hex;
+  return GOOGLE_EVENT_COLORS[String(colorId)]?.hex;
 }
 
-export function hexToClosestGoogleEventColorId(
-  hex?: string,
-  remotePalette?: Record<string, { background: string; foreground?: string }>
-): string | undefined {
+export function hexToClosestGoogleEventColorId(hex?: string): string | undefined {
   if (!hex) return undefined;
+  const normalized = hex.trim().toUpperCase();
+
+  // 1. Exact match against official Google Event colors
+  for (const [id, val] of Object.entries(GOOGLE_EVENT_COLORS)) {
+    if (val.hex.toUpperCase() === normalized) {
+      return id;
+    }
+  }
+
+  // 2. Exact match against agenda color presets
+  const preset = AGENDA_COLOR_PRESETS.find(
+    (p) => p.hex.toUpperCase() === normalized && p.googleEventColorId
+  );
+  if (preset?.googleEventColorId) {
+    return preset.googleEventColorId;
+  }
+
+  // 3. Fallback: closest RGB match against official Material Google Event colors
   const target = parseHexRgb(hex);
   if (!target) return undefined;
-
-  const entries: Array<[string, string]> = remotePalette
-    ? Object.entries(remotePalette).map(([id, val]) => [id, val.background])
-    : Object.entries(GOOGLE_EVENT_COLORS).map(([id, val]) => [id, val.hex]);
 
   let bestId: string | undefined;
   let bestDist = Number.POSITIVE_INFINITY;
 
-  for (const [id, candidateHex] of entries) {
-    const rgb = parseHexRgb(candidateHex);
+  for (const [id, val] of Object.entries(GOOGLE_EVENT_COLORS)) {
+    const rgb = parseHexRgb(val.hex);
     if (!rgb) continue;
     const dr = target[0] - rgb[0];
     const dg = target[1] - rgb[1];

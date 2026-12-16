@@ -655,7 +655,7 @@ export class GoogleCalendarProvider implements SyncProvider {
       : { dateTime: new Date(ev.end).toISOString(), timeZone };
 
     const mappedColorId = ev.colorOverride
-      ? hexToClosestGoogleEventColorId(ev.colorOverride, this.remoteEventColors)
+      ? hexToClosestGoogleEventColorId(ev.colorOverride)
       : undefined;
 
     const payload: Record<string, unknown> = {
@@ -802,7 +802,7 @@ export class GoogleCalendarProvider implements SyncProvider {
             start,
             end: allDay && end < start ? start : end,
             allDay,
-            colorOverride: googleEventColorIdToHex(item.colorId, this.remoteEventColors),
+            colorOverride: googleEventColorIdToHex(item.colorId),
             reminders,
             provider: 'google',
             externalId: item.id,

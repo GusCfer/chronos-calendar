@@ -395,7 +395,7 @@ export const EventModal: React.FC<EventModalProps> = ({ event, draft, onClose })
               )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              {AGENDA_COLOR_PRESETS.slice(0, 10).map((preset) => {
+              {AGENDA_COLOR_PRESETS.slice(0, 11).map((preset) => {
                 const selected = colorOverride.toLowerCase() === preset.hex.toLowerCase();
                 return (
                   <button
