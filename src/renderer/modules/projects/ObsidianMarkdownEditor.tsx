@@ -17,6 +17,8 @@ import {
   Quote,
   Trash2,
   Type,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { ProjectNote } from '@shared/types';
 
@@ -151,11 +153,16 @@ function markdownToEditorHtml(md: string): string {
       continue;
     }
 
-    // Empty line or paragraph
+    // Empty line or paragraph (preserve leading indentation spaces)
     if (!line.trim()) {
       out.push('<p><br></p>');
     } else {
-      out.push(`<p>${inlineMdToHtml(line)}</p>`);
+      const leadMatch = line.match(/^([ \t]+)/);
+      const leadPrefix = leadMatch
+        ? leadMatch[1].replace(/\t/g, '    ').replace(/ /g, '&nbsp;')
+        : '';
+      const rest = leadMatch ? line.slice(leadMatch[1].length) : line;
+      out.push(`<p>${leadPrefix}${inlineMdToHtml(rest)}</p>`);
     }
     i++;
   }
@@ -186,6 +193,41 @@ function serializeInline(node: Node): string {
   return inner;
 }
 
+function serializeListElement(listEl: HTMLElement, depth = 0): string[] {
+  const out: string[] = [];
+  const isOrdered = listEl.tagName.toLowerCase() === 'ol';
+  const indent = '  '.repeat(depth);
+  let itemNum = 1;
+
+  for (const child of Array.from(listEl.children)) {
+    const tag = child.tagName.toLowerCase();
+    if (tag === 'ul' || tag === 'ol') {
+      out.push(...serializeListElement(child as HTMLElement, depth + 1));
+      continue;
+    }
+    if (tag !== 'li') continue;
+
+    const inlineParts: string[] = [];
+    const nestedLists: HTMLElement[] = [];
+    for (const node of Array.from(child.childNodes)) {
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const subTag = (node as HTMLElement).tagName.toLowerCase();
+        if (subTag === 'ul' || subTag === 'ol') {
+          nestedLists.push(node as HTMLElement);
+          continue;
+        }
+      }
+      inlineParts.push(serializeInline(node));
+    }
+
+    const prefix = isOrdered ? `${itemNum++}. ` : '- ';
+    out.push(`${indent}${prefix}${inlineParts.join('').trim()}`);
+    for (const nested of nestedLists) {
+      out.push(...serializeListElement(nested, depth + 1));
+    }
+  }
+  return out;
+}
 function editorHtmlToMarkdown(root: HTMLElement): string {
   const lines: string[] = [];
 
@@ -220,16 +262,8 @@ function editorHtmlToMarkdown(root: HTMLElement): string {
       lines.push('```');
       lines.push((el.textContent ?? '').replace(/\n$/, ''));
       lines.push('```');
-    } else if (tag === 'ul') {
-      for (const li of Array.from(el.children)) {
-        lines.push(`- ${Array.from(li.childNodes).map(serializeInline).join('').trim()}`);
-      }
-    } else if (tag === 'ol') {
-      Array.from(el.children).forEach((li, idx) => {
-        lines.push(
-          `${idx + 1}. ${Array.from(li.childNodes).map(serializeInline).join('').trim()}`
-        );
-      });
+    } else if (tag === 'ul' || tag === 'ol') {
+      lines.push(...serializeListElement(el, 0));
     } else if (el.dataset.todo === 'true') {
       const checked = el.dataset.checked === 'true';
       const textEl = el.querySelector('.chronos-todo-text');
@@ -285,16 +319,57 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
   onChange,
   onWikiLinkClick,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadedNoteIdRef = useRef<string | null>(null);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
   const [rawMode, setRawMode] = useState(false);
+  const [noteZoom, setNoteZoom] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('chronos-note-zoom'));
+      if (!Number.isNaN(saved) && saved >= 70 && saved <= 220) return saved;
+    } catch {
+      // ignore
+    }
+    return 100;
+  });
   const [imageContextMenu, setImageContextMenu] = useState<{
     x: number;
     y: number;
     figure: HTMLElement;
   } | null>(null);
+
+  // Persist note zoom level
+  useEffect(() => {
+    try {
+      localStorage.setItem('chronos-note-zoom', String(noteZoom));
+    } catch {
+      // ignore
+    }
+  }, [noteZoom]);
+
+  // Ctrl + '+' / '=' / '-' / '0' to zoom note font size
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Only handle when this note editor is actually visible
+      if (!containerRef.current || containerRef.current.offsetParent === null) return;
+      if (!e.ctrlKey && !e.metaKey) return;
+
+      if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') {
+        e.preventDefault();
+        setNoteZoom((z) => Math.min(220, z + 10));
+      } else if (e.key === '-' || e.code === 'NumpadSubtract') {
+        e.preventDefault();
+        setNoteZoom((z) => Math.max(70, z - 10));
+      } else if (e.key === '0' || e.code === 'Numpad0') {
+        e.preventDefault();
+        setNoteZoom(100);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Close image context menu on outside click
   useEffect(() => {
@@ -366,6 +441,49 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Tab / Shift+Tab indentation
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const sel = window.getSelection();
+      const anchorEl =
+        sel?.anchorNode?.nodeType === Node.ELEMENT_NODE
+          ? (sel.anchorNode as HTMLElement)
+          : sel?.anchorNode?.parentElement;
+      const inListItem = Boolean(anchorEl?.closest('li'));
+
+      if (inListItem) {
+        document.execCommand(e.shiftKey ? 'outdent' : 'indent');
+        syncMarkdown();
+        return;
+      }
+
+      if (e.shiftKey) {
+        if (sel && sel.rangeCount > 0) {
+          const range = sel.getRangeAt(0);
+          if (range.startContainer.nodeType === Node.TEXT_NODE) {
+            const textNode = range.startContainer as Text;
+            const before = textNode.data.slice(0, range.startOffset);
+            const match = before.match(/([ \u00A0]{1,4}|\t)$/);
+            if (match) {
+              const removeLen = match[0].length;
+              const nextOffset = range.startOffset - removeLen;
+              textNode.deleteData(nextOffset, removeLen);
+              range.setStart(textNode, nextOffset);
+              range.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(range);
+              syncMarkdown();
+            }
+          }
+        }
+        return;
+      }
+
+      document.execCommand('insertText', false, '\u00A0\u00A0\u00A0\u00A0');
+      syncMarkdown();
+      return;
+    }
+
     const block = getCurrentBlockElement();
 
     // Instant Markdown shortcuts on Space (# , ## , ### , > , - , 1. , [] )
@@ -699,8 +817,51 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
     syncMarkdown();
   };
 
+  const handleRawKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Tab') return;
+    e.preventDefault();
+    const ta = e.currentTarget;
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    const indentStr = '    ';
+
+    if (e.shiftKey) {
+      const lineStart = content.lastIndexOf('\n', start - 1) + 1;
+      const lineText = content.slice(lineStart);
+      const match = lineText.match(/^( {1,4}|\t)/);
+      if (!match) return;
+      const removeLen = match[1].length;
+      const next =
+        content.slice(0, lineStart) + content.slice(lineStart + removeLen);
+      onChange(next);
+      requestAnimationFrame(() => {
+        ta.selectionStart = Math.max(lineStart, start - removeLen);
+        ta.selectionEnd = Math.max(lineStart, end - removeLen);
+      });
+      return;
+    }
+
+    const next = content.slice(0, start) + indentStr + content.slice(end);
+    onChange(next);
+    requestAnimationFrame(() => {
+      ta.selectionStart = ta.selectionEnd = start + indentStr.length;
+    });
+  };
+
+  const handleEditorWheel = (e: React.WheelEvent) => {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    setNoteZoom((z) =>
+      e.deltaY < 0 ? Math.min(220, z + 10) : Math.max(70, z - 10)
+    );
+  };
+
   return (
-    <div className="flex flex-col h-full min-h-0 overflow-hidden bg-surface-base">
+    <div
+      ref={containerRef}
+      onWheel={handleEditorWheel}
+      className="flex flex-col h-full min-h-0 overflow-hidden bg-surface-base"
+    >
       {/* Sleek Single-Bar Obsidian Formatting Toolbar */}
       <div className="px-5 py-2 border-b border-line-subtle bg-surface-subtle/40 flex items-center justify-between gap-2 flex-wrap shrink-0 relative">
         <div className={`flex items-center gap-1 flex-wrap ${rawMode ? 'opacity-40 pointer-events-none' : ''}`}>
@@ -885,33 +1046,62 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         </div>
         </div>
 
-        {/* Raw Markdown Toggle Button */}
-        <button
-          type="button"
-          onClick={handleToggleRawMode}
-          title={
-            rawMode
-              ? 'Voltar para visualização formatada'
-              : 'Editar em Markdown cru'
-          }
-          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-colors shrink-0 ${
-            rawMode
-              ? 'bg-accent text-white border-accent shadow-sm'
-              : 'bg-surface-elevated border-line-subtle text-content-secondary hover:bg-surface-hover hover:text-content-primary'
-          }`}
-        >
-          {rawMode ? (
-            <>
-              <Eye className="w-3.5 h-3.5" />
-              Visual
-            </>
-          ) : (
-            <>
-              <FileCode2 className="w-3.5 h-3.5" />
-              Markdown cru
-            </>
-          )}
-        </button>
+        {/* Right Controls: Zoom + Raw Markdown Toggle */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="inline-flex items-center rounded-md border border-line-subtle bg-surface-elevated overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setNoteZoom((z) => Math.max(70, z - 10))}
+              title="Diminuir fonte (Ctrl + -)"
+              className="p-1 text-content-secondary hover:bg-surface-hover hover:text-content-primary"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setNoteZoom(100)}
+              title="Resetar zoom para 100% (Ctrl + 0)"
+              className="px-1.5 py-0.5 text-[10px] font-semibold text-content-secondary hover:bg-surface-hover min-w-[38px] text-center"
+            >
+              {noteZoom}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setNoteZoom((z) => Math.min(220, z + 10))}
+              title="Aumentar fonte (Ctrl + +)"
+              className="p-1 text-content-secondary hover:bg-surface-hover hover:text-content-primary"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleToggleRawMode}
+            title={
+              rawMode
+                ? 'Voltar para visualização formatada'
+                : 'Editar em Markdown cru'
+            }
+            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-colors shrink-0 ${
+              rawMode
+                ? 'bg-accent text-white border-accent shadow-sm'
+                : 'bg-surface-elevated border-line-subtle text-content-secondary hover:bg-surface-hover hover:text-content-primary'
+            }`}
+          >
+            {rawMode ? (
+              <>
+                <Eye className="w-3.5 h-3.5" />
+                Visual
+              </>
+            ) : (
+              <>
+                <FileCode2 className="w-3.5 h-3.5" />
+                Markdown cru
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Editor Surface: Raw Markdown OR Continuous Unified WYSIWYG */}
@@ -919,15 +1109,17 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
         <div className="flex-1 min-h-0 flex flex-col px-8 py-6 overflow-hidden">
           <div className="max-w-3xl w-full mx-auto flex-1 min-h-0 flex flex-col">
             <div className="text-[11px] text-content-muted mb-2 flex items-center justify-between">
-              <span>Modo Markdown cru — edite o texto fonte diretamente.</span>
+              <span>Modo Markdown cru — use Tab para indentar e Ctrl +/- para zoom.</span>
               <span>Alterações são salvas automaticamente</span>
             </div>
             <textarea
               value={content}
               onChange={(e) => onChange(e.target.value)}
+              onKeyDown={handleRawKeyDown}
               spellCheck={false}
+              style={{ fontSize: `${Math.round(13 * (noteZoom / 100))}px` }}
               placeholder="# Título da nota..."
-              className="flex-1 w-full p-4 rounded-xl bg-surface-subtle border border-line-subtle font-mono text-xs leading-relaxed text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent resize-none select-text"
+              className="flex-1 w-full p-4 rounded-xl bg-surface-subtle border border-line-subtle font-mono leading-relaxed text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent resize-none select-text"
             />
           </div>
         </div>
@@ -944,7 +1136,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
             onPaste={(e) => void handlePaste(e)}
             onDrop={(e) => void handleDrop(e)}
             onClick={handleEditorClick}
-            data-placeholder="Comece a escrever... Use # + Espaço para títulos, --- + Enter para divisão, Ctrl+V para colar imagens ou [] + Espaço para checklists."
+            style={{ fontSize: `${(15 * (noteZoom / 100)).toFixed(1)}px` }}
+            data-placeholder="Comece a escrever... Use Tab para indentar, # + Espaço para títulos, --- + Enter para divisão, Ctrl+V para colar imagens ou Ctrl +/- para zoom."
             className="chronos-prose max-w-3xl mx-auto min-h-[70vh] pb-24 select-text"
           />
         </div>

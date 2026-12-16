@@ -1,6 +1,6 @@
 {
   "name": "chronos-calendar",
-  "version": "1.6.2",
+  "version": "1.7.0",
   "description": "Calendário desktop modular com sincronização Google Calendar, temas claro/escuro e notificações nativas.",
   "main": "dist-electron/main/index.js",
   "author": "Chronos",

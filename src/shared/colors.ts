@@ -1,24 +1,43 @@
 export interface AgendaColorPreset {
   name: string;
   hex: string;
+  googleEventColorId?: string;
 }
 
+/**
+ * Official Google Calendar Event Colors (colorId 1..11)
+ * Used for bidirectional color sync with Google Calendar.
+ */
+export const GOOGLE_EVENT_COLORS: Record<string, { name: string; hex: string }> = {
+  '1': { name: 'Lavanda', hex: '#7986CB' },
+  '2': { name: 'Sálvia', hex: '#33B679' },
+  '3': { name: 'Uva (Roxo)', hex: '#8E24AA' },
+  '4': { name: 'Flamingo', hex: '#E67C73' },
+  '5': { name: 'Banana', hex: '#F6BF26' },
+  '6': { name: 'Tangerina', hex: '#F4511E' },
+  '7': { name: 'Pavão (Azul)', hex: '#039BE5' },
+  '8': { name: 'Grafite', hex: '#616161' },
+  '9': { name: 'Mirtilo', hex: '#3F51B5' },
+  '10': { name: 'Manjericão', hex: '#0B8043' },
+  '11': { name: 'Tomate', hex: '#D50000' },
+};
+
 export const AGENDA_COLOR_PRESETS: AgendaColorPreset[] = [
-  { name: 'Azul Safira', hex: '#2563EB' },
-  { name: 'Índigo', hex: '#4F46E5' },
-  { name: 'Violeta', hex: '#7C3AED' },
-  { name: 'Rosa', hex: '#DB2777' },
-  { name: 'Vermelho Coral', hex: '#E11D48' },
-  { name: 'Laranja Âmbar', hex: '#EA580C' },
-  { name: 'Dourado', hex: '#CA8A04' },
-  { name: 'Verde Esmeralda', hex: '#059669' },
-  { name: 'Verde Floresta', hex: '#16A34A' },
-  { name: 'Turquesa', hex: '#0D9488' },
-  { name: 'Ciano', hex: '#0284C7' },
-  { name: 'Grafite', hex: '#475569' },
+  { name: 'Pavão (Azul)', hex: '#039BE5', googleEventColorId: '7' },
+  { name: 'Mirtilo', hex: '#3F51B5', googleEventColorId: '9' },
+  { name: 'Lavanda', hex: '#7986CB', googleEventColorId: '1' },
+  { name: 'Uva (Roxo)', hex: '#8E24AA', googleEventColorId: '3' },
+  { name: 'Flamingo', hex: '#E67C73', googleEventColorId: '4' },
+  { name: 'Tomate', hex: '#D50000', googleEventColorId: '11' },
+  { name: 'Tangerina', hex: '#F4511E', googleEventColorId: '6' },
+  { name: 'Banana', hex: '#F6BF26', googleEventColorId: '5' },
+  { name: 'Sálvia', hex: '#33B679', googleEventColorId: '2' },
+  { name: 'Manjericão', hex: '#0B8043', googleEventColorId: '10' },
+  { name: 'Grafite', hex: '#616161', googleEventColorId: '8' },
+  { name: 'Azul Safira', hex: '#2563EB', googleEventColorId: '9' },
 ];
 
-export function hexToRgba(hex: string, alpha: number): string {
+function parseHexRgb(hex: string): [number, number, number] | null {
   const clean = hex.replace('#', '').trim();
   const full =
     clean.length === 3
@@ -26,13 +45,60 @@ export function hexToRgba(hex: string, alpha: number): string {
           .split('')
           .map((c) => c + c)
           .join('')
-      : clean.padEnd(6, '0').slice(0, 6);
+      : clean.length === 6
+        ? clean
+        : null;
+  if (!full) return null;
   const num = parseInt(full, 16);
-  if (Number.isNaN(num)) {
+  if (Number.isNaN(num)) return null;
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+export function googleEventColorIdToHex(
+  colorId?: string,
+  remotePalette?: Record<string, { background: string; foreground?: string }>
+): string | undefined {
+  if (!colorId) return undefined;
+  const fromRemote = remotePalette?.[colorId]?.background;
+  if (fromRemote) return fromRemote;
+  return GOOGLE_EVENT_COLORS[colorId]?.hex;
+}
+
+export function hexToClosestGoogleEventColorId(
+  hex?: string,
+  remotePalette?: Record<string, { background: string; foreground?: string }>
+): string | undefined {
+  if (!hex) return undefined;
+  const target = parseHexRgb(hex);
+  if (!target) return undefined;
+
+  const entries: Array<[string, string]> = remotePalette
+    ? Object.entries(remotePalette).map(([id, val]) => [id, val.background])
+    : Object.entries(GOOGLE_EVENT_COLORS).map(([id, val]) => [id, val.hex]);
+
+  let bestId: string | undefined;
+  let bestDist = Number.POSITIVE_INFINITY;
+
+  for (const [id, candidateHex] of entries) {
+    const rgb = parseHexRgb(candidateHex);
+    if (!rgb) continue;
+    const dr = target[0] - rgb[0];
+    const dg = target[1] - rgb[1];
+    const db = target[2] - rgb[2];
+    const dist = dr * dr + dg * dg + db * db;
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestId = id;
+    }
+  }
+
+  return bestId;
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) {
     return `rgba(37, 99, 235, ${alpha})`;
   }
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
 }

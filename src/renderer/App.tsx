@@ -25,6 +25,7 @@ const CalendarShell: React.FC = () => {
     anchorDate,
     setAnchorDate,
     goToToday,
+    createEvent,
     updateEvent,
     projectsState,
     updateProjectsState,
@@ -76,6 +77,24 @@ const CalendarShell: React.FC = () => {
       await updateEvent({ id, start, end });
     },
     [updateEvent]
+  );
+
+  const handleCopyEvent = useCallback(
+    async (ev: CalendarEvent, start: string, end: string) => {
+      await createEvent({
+        calendarId: ev.calendarId,
+        title: ev.title,
+        description: ev.description,
+        location: ev.location,
+        start,
+        end,
+        allDay: ev.allDay,
+        colorOverride: ev.colorOverride,
+        reminders: [...ev.reminders],
+        metadata: ev.metadata,
+      });
+    },
+    [createEvent]
   );
 
   const handleJumpToDayInWeek = useCallback(
@@ -247,6 +266,8 @@ const CalendarShell: React.FC = () => {
                   onCreateDraft={openNewEventModal}
                   onEditEvent={openEditEventModal}
                   onJumpToDayInWeek={handleJumpToDayInWeek}
+                  onMoveEvent={handleQuickUpdateEvent}
+                  onCopyEvent={handleCopyEvent}
                 />
               )}
 

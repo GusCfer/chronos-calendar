@@ -11,6 +11,10 @@ import type {
 import type { StorageAdapter } from '../storage/StorageAdapter';
 import type { SyncProvider } from './SyncProvider';
 import { resolveGoogleOAuthConfig } from './googleOAuthConfig';
+import {
+  googleEventColorIdToHex,
+  hexToClosestGoogleEventColorId,
+} from '../../shared/colors';
 
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -26,7 +30,9 @@ interface GoogleCalendarListItem {
   id: string;
   summary?: string;
   description?: string;
+  colorId?: string;
   backgroundColor?: string;
+  foregroundColor?: string;
   primary?: boolean;
   accessRole?: string;
   defaultReminders?: Array<{ method: string; minutes: number }>;
@@ -39,6 +45,7 @@ interface GoogleEventResource {
   summary?: string;
   description?: string;
   location?: string;
+  colorId?: string;
   start?: { dateTime?: string; date?: string; timeZone?: string };
   end?: { dateTime?: string; date?: string; timeZone?: string };
   reminders?: {
@@ -46,6 +53,11 @@ interface GoogleEventResource {
     overrides?: Array<{ method: string; minutes: number }>;
   };
   updated?: string;
+}
+
+interface GoogleColorsResponse {
+  calendar?: Record<string, { background: string; foreground?: string }>;
+  event?: Record<string, { background: string; foreground?: string }>;
 }
 
 function base64UrlEncode(buf: Buffer): string {
@@ -74,6 +86,8 @@ export class GoogleCalendarProvider implements SyncProvider {
 
   private status: SyncStatus;
   private syncing = false;
+  private remoteEventColors?: Record<string, { background: string; foreground?: string }>;
+  private remoteCalendarColors?: Record<string, { background: string; foreground?: string }>;
   private onStatusChange?: (status: SyncStatus) => void;
   private onDataChanged?: () => void;
 
@@ -444,6 +458,9 @@ export class GoogleCalendarProvider implements SyncProvider {
     this.emitStatus({ state: 'syncing', message: 'Sincronizando com o Google Calendar...' });
 
     try {
+      // 0. Fetch Google's official calendar/event color palette for accurate color mapping
+      await this.fetchColorPalette();
+
       // 1. Push pending local calendar changes
       await this.pushPendingCalendars();
 
@@ -479,6 +496,21 @@ export class GoogleCalendarProvider implements SyncProvider {
       });
     } finally {
       this.syncing = false;
+    }
+  }
+
+  private async fetchColorPalette(): Promise<void> {
+    if (this.remoteEventColors && this.remoteCalendarColors) return;
+    try {
+      const palette = await this.apiRequest<GoogleColorsResponse>('/colors');
+      if (palette?.event) {
+        this.remoteEventColors = palette.event;
+      }
+      if (palette?.calendar) {
+        this.remoteCalendarColors = palette.calendar;
+      }
+    } catch {
+      // Fall back to built-in Google Calendar color palette in shared/colors.ts
     }
   }
 
@@ -526,13 +558,19 @@ export class GoogleCalendarProvider implements SyncProvider {
           });
         }
       } else if (cal.syncState === 'pending_update' && cal.externalId) {
-        await this.apiRequest(`/calendars/${encodeURIComponent(cal.externalId)}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            summary: cal.name,
-            description: cal.description,
-          }),
-        });
+        // Update calendar name/description (may be read-only on shared calendars)
+        try {
+          await this.apiRequest(`/calendars/${encodeURIComponent(cal.externalId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              summary: cal.name,
+              description: cal.description,
+            }),
+          });
+        } catch {
+          // Proceed to update user's personal calendarList color even if calendar metadata is read-only
+        }
+        // Always update calendar color on user's calendarList (RGB hex format supported by Google Calendar API)
         try {
           await this.apiRequest(
             `/users/me/calendarList/${encodeURIComponent(cal.externalId)}?colorRgbFormat=true`,
@@ -545,7 +583,7 @@ export class GoogleCalendarProvider implements SyncProvider {
             }
           );
         } catch {
-          // ignore color error on read-only calendars
+          // ignore color error if rejected
         }
         this.storage.upsertExternalCalendar({
           ...cal,
@@ -582,11 +620,17 @@ export class GoogleCalendarProvider implements SyncProvider {
         continue;
       }
 
+      const resolvedColor =
+        item.backgroundColor ||
+        (item.colorId ? this.remoteCalendarColors?.[item.colorId]?.background : undefined) ||
+        existing?.color ||
+        '#2563EB';
+
       const agenda: CalendarAgenda = {
         id: existing?.id ?? `gcal-${crypto.createHash('sha1').update(item.id).digest('hex').slice(0, 12)}`,
         name: item.summary || 'Google Calendar',
         description: item.description || '',
-        color: item.backgroundColor || existing?.color || '#2563EB',
+        color: resolvedColor,
         visible: existing?.visible ?? true,
         isPrimary: Boolean(item.primary),
         defaultReminderMinutes: existing?.defaultReminderMinutes ?? defaultReminder,
@@ -601,7 +645,7 @@ export class GoogleCalendarProvider implements SyncProvider {
     }
   }
 
-  private buildGoogleEventPayload(ev: CalendarEvent) {
+  private buildGoogleEventPayload(ev: CalendarEvent, isPatch = false) {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const start = ev.allDay
       ? { date: ev.start.slice(0, 10) }
@@ -610,7 +654,11 @@ export class GoogleCalendarProvider implements SyncProvider {
       ? { date: addOneDayToDateKey(ev.end.slice(0, 10)) }
       : { dateTime: new Date(ev.end).toISOString(), timeZone };
 
-    return {
+    const mappedColorId = ev.colorOverride
+      ? hexToClosestGoogleEventColorId(ev.colorOverride, this.remoteEventColors)
+      : undefined;
+
+    const payload: Record<string, unknown> = {
       summary: ev.title,
       description: ev.description || undefined,
       location: ev.location || undefined,
@@ -624,6 +672,15 @@ export class GoogleCalendarProvider implements SyncProvider {
         })),
       },
     };
+
+    if (mappedColorId) {
+      payload.colorId = mappedColorId;
+    } else if (isPatch) {
+      // Clear event-level color override on Google Calendar so it uses the calendar's color
+      payload.colorId = null;
+    }
+
+    return payload;
   }
 
   private async pushPendingEvents(): Promise<void> {
@@ -659,7 +716,7 @@ export class GoogleCalendarProvider implements SyncProvider {
           `/calendars/${encodeURIComponent(targetExternalCalId)}/events/${encodeURIComponent(ev.externalId)}`,
           {
             method: 'PATCH',
-            body: JSON.stringify(this.buildGoogleEventPayload(ev)),
+            body: JSON.stringify(this.buildGoogleEventPayload(ev, true)),
           }
         );
 
@@ -745,6 +802,7 @@ export class GoogleCalendarProvider implements SyncProvider {
             start,
             end: allDay && end < start ? start : end,
             allDay,
+            colorOverride: googleEventColorIdToHex(item.colorId, this.remoteEventColors),
             reminders,
             provider: 'google',
             externalId: item.id,
