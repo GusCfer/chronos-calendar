@@ -7,11 +7,14 @@ import {
   Download,
   ExternalLink,
   FileUp,
+  FolderOpen,
+  FolderSync,
   Keyboard,
   LogIn,
   Monitor,
   Moon,
   RefreshCw,
+  RotateCcw,
   Sliders,
   Sun,
   Unplug,
@@ -37,6 +40,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     settings,
     syncStatus,
     updateSettings,
+    setProjectsStateDirect,
+    applySettingsDirect,
     saveGoogleCredentials,
     importGoogleCredentialsFile,
     importGoogleCredentialsText,
@@ -65,6 +70,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [shortcutStatus, setShortcutStatus] = useState<{
     registered: boolean;
     accelerator: string;
+  } | null>(null);
+  const [notesDirFeedback, setNotesDirFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [pendingNotesDirConflict, setPendingNotesDirConflict] = useState<{
+    dirPath: string;
+    existingProjectsCount: number;
+    existingNotesCount: number;
   } | null>(null);
 
   useEffect(() => {
@@ -111,6 +125,91 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [recordingShortcut, updateSettings]);
+
+  const handlePickNotesDirectory = async () => {
+    setNotesDirFeedback(null);
+    setPendingNotesDirConflict(null);
+    const picked = await chronosClient.projects.pickNotesDirectory();
+    if (picked.canceled || !picked.dirPath) return;
+
+    if (picked.hasExistingFile) {
+      setPendingNotesDirConflict({
+        dirPath: picked.dirPath,
+        existingProjectsCount: picked.existingProjectsCount ?? 0,
+        existingNotesCount: picked.existingNotesCount ?? 0,
+      });
+      return;
+    }
+
+    const res = await chronosClient.projects.setNotesDirectory(picked.dirPath, 'migrate');
+    if (res.ok && res.settings && res.projectsState) {
+      applySettingsDirect(res.settings);
+      setProjectsStateDirect(res.projectsState);
+      setNotesDirFeedback({
+        type: 'success',
+        text: 'Pasta configurada! Todas as suas notas e projetos atuais foram copiados para lá.',
+      });
+    } else {
+      setNotesDirFeedback({
+        type: 'error',
+        text: res.error || 'Não foi possível salvar na pasta selecionada.',
+      });
+    }
+  };
+
+  const handleResolveNotesDirConflict = async (mode: 'migrate' | 'load') => {
+    if (!pendingNotesDirConflict) return;
+    const targetDir = pendingNotesDirConflict.dirPath;
+    setPendingNotesDirConflict(null);
+    const res = await chronosClient.projects.setNotesDirectory(targetDir, mode);
+    if (res.ok && res.settings && res.projectsState) {
+      applySettingsDirect(res.settings);
+      setProjectsStateDirect(res.projectsState);
+      setNotesDirFeedback({
+        type: 'success',
+        text:
+          mode === 'load'
+            ? 'Notas e projetos carregados diretamente da pasta selecionada!'
+            : 'Suas notas atuais foram enviadas e salvas na pasta selecionada!',
+      });
+    } else {
+      setNotesDirFeedback({
+        type: 'error',
+        text: res.error || 'Falha ao configurar a pasta selecionada.',
+      });
+    }
+  };
+
+  const handleResetNotesDirectory = async () => {
+    setNotesDirFeedback(null);
+    setPendingNotesDirConflict(null);
+    const res = await chronosClient.projects.resetNotesDirectory();
+    if (res.ok) {
+      applySettingsDirect(res.settings);
+      setProjectsStateDirect(res.projectsState);
+      setNotesDirFeedback({
+        type: 'success',
+        text: 'Diretório restaurado para a pasta padrão do aplicativo.',
+      });
+    }
+  };
+
+  const handleReloadNotesDirectory = async () => {
+    setNotesDirFeedback(null);
+    const res = await chronosClient.projects.reloadNotesFromDirectory();
+    if (res.ok && res.projectsState) {
+      setProjectsStateDirect(res.projectsState);
+      setNotesDirFeedback({
+        type: 'success',
+        text: 'Notas recarregadas da pasta sincronizada com sucesso!',
+      });
+    } else {
+      setNotesDirFeedback({
+        type: 'error',
+        text: res.error || 'Não foi possível recarregar as notas da pasta.',
+      });
+    }
+  };
 
   const handleCheckUpdates = async () => {
     setUpdateChecking(true);
@@ -431,6 +530,115 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </span>
                     )}
                   </div>
+                </div>
+
+                {/* Custom Cloud-Synced Notes Storage Directory */}
+                <div className="p-3.5 rounded-xl bg-surface-subtle border border-line-subtle space-y-2.5">
+                  <div className="flex items-start gap-2">
+                    <FolderSync className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-content-primary">
+                        Pasta de salvamento das Notas & Projetos (Nuvem)
+                      </div>
+                      <div className="text-[11px] text-content-muted mt-0.5">
+                        Aponte para uma pasta do OneDrive, Google Drive ou Dropbox para
+                        manter suas notas em backup e sincronizadas entre computadores.
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="px-3 py-2 rounded-lg bg-surface-elevated border border-line-subtle text-[11px] font-mono text-content-secondary break-all">
+                    {settings.notesStorageDir
+                      ? settings.notesStorageDir
+                      : 'Padrão do aplicativo (local)'}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handlePickNotesDirectory()}
+                      className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      Alterar pasta...
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void chronosClient.projects.openNotesDirectory()}
+                      className="px-2.5 py-1.5 rounded-lg border border-line-strong text-content-primary hover:bg-surface-hover text-xs font-medium inline-flex items-center gap-1.5"
+                    >
+                      Abrir pasta
+                    </button>
+                    {settings.notesStorageDir && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleReloadNotesDirectory()}
+                          title="Recarregar notas da pasta sincronizada"
+                          className="px-2.5 py-1.5 rounded-lg border border-line-subtle text-content-secondary hover:bg-surface-hover hover:text-content-primary text-xs font-medium inline-flex items-center gap-1.5"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          Recarregar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleResetNotesDirectory()}
+                          className="px-2.5 py-1.5 rounded-lg text-content-muted hover:text-content-primary hover:bg-surface-hover text-[11px] font-medium inline-flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          Voltar ao padrão
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {pendingNotesDirConflict && (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+                      <div className="text-xs font-bold text-amber-600 dark:text-amber-400">
+                        Esta pasta já possui notas salvas ({pendingNotesDirConflict.existingProjectsCount} projeto(s),{' '}
+                        {pendingNotesDirConflict.existingNotesCount} folha(s))
+                      </div>
+                      <p className="text-[11px] text-content-secondary">
+                        Como deseja prosseguir com{' '}
+                        <code className="text-[10px]">{pendingNotesDirConflict.dirPath}</code>?
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleResolveNotesDirConflict('load')}
+                          className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold"
+                        >
+                          Carregar notas da pasta
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleResolveNotesDirConflict('migrate')}
+                          className="px-3 py-1.5 rounded-lg border border-line-strong bg-surface-elevated hover:bg-surface-hover text-content-primary text-xs font-semibold"
+                        >
+                          Enviar minhas notas atuais (sobrescrever)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingNotesDirConflict(null)}
+                          className="px-2.5 py-1.5 rounded-lg text-xs text-content-muted hover:text-content-primary"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {notesDirFeedback && (
+                    <div
+                      className={`p-2.5 rounded-lg text-[11px] border ${
+                        notesDirFeedback.type === 'success'
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-rose-500/10 border-rose-500/30 text-rose-500'
+                      }`}
+                    >
+                      {notesDirFeedback.text}
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-surface-subtle border border-line-subtle space-y-2.5">

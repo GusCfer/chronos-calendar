@@ -253,6 +253,20 @@ function createFallbackClient(): ChronosAPI {
         save(db);
         return next;
       },
+      pickNotesDirectory: async () => ({ canceled: true }),
+      setNotesDirectory: async () => ({
+        ok: false,
+        error: 'Disponível apenas no aplicativo desktop Electron.',
+      }),
+      resetNotesDirectory: async () => {
+        const db = load();
+        return { ok: true, settings: db.settings, projectsState: db.projectsState };
+      },
+      reloadNotesFromDirectory: async () => ({
+        ok: false,
+        error: 'Disponível apenas no aplicativo desktop Electron.',
+      }),
+      openNotesDirectory: async () => ({ ok: false }),
     },
     todos: {
       list: async () => load().todos ?? [],

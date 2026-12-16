@@ -52,6 +52,18 @@ export interface StorageAdapter {
 
   getProjectsState(): ProjectsState;
   saveProjectsState(state: ProjectsState): ProjectsState;
+  getNotesStorageDir(): string;
+  inspectNotesDirectory(dirPath: string): {
+    hasExistingFile: boolean;
+    existingProjectsCount: number;
+    existingNotesCount: number;
+  };
+  setNotesStorageDir(
+    dirPath: string,
+    mode: 'migrate' | 'load'
+  ): { settings: AppSettings; projectsState: ProjectsState };
+  resetNotesStorageDir(): { settings: AppSettings; projectsState: ProjectsState };
+  reloadProjectsFromExternalDir(): { ok: boolean; error?: string; projectsState?: ProjectsState };
 
   getTodos(): GlobalTodoTask[];
   saveTodos(todos: GlobalTodoTask[]): GlobalTodoTask[];
@@ -267,6 +279,7 @@ function createSeedData(): DatabaseSchema {
 }
 
 export class JsonFileStorage implements StorageAdapter {
+  private readonly defaultDataDir: string;
   private readonly dataFile: string;
   private readonly tokensFile: string;
   private db: DatabaseSchema;
@@ -274,9 +287,40 @@ export class JsonFileStorage implements StorageAdapter {
   constructor(baseDir?: string) {
     const dir = baseDir ?? path.join(app.getPath('userData'), 'chronos-data');
     fs.mkdirSync(dir, { recursive: true });
+    this.defaultDataDir = dir;
     this.dataFile = path.join(dir, 'database.json');
     this.tokensFile = path.join(dir, 'google-tokens.dat');
     this.db = this.loadDatabase();
+  }
+
+  private normalizeProjectsState(raw: Partial<ProjectsState> | undefined): ProjectsState {
+    if (!raw) return createDefaultProjectsState();
+    return {
+      projects: Array.isArray(raw.projects) ? raw.projects : [],
+      projectLinks: Array.isArray(raw.projectLinks) ? raw.projectLinks : [],
+      notes: Array.isArray(raw.notes) ? raw.notes : [],
+      noteLinks: Array.isArray(raw.noteLinks) ? raw.noteLinks : [],
+      todoCategories: Array.isArray(raw.todoCategories) ? raw.todoCategories : [],
+      todoItems: Array.isArray(raw.todoItems) ? raw.todoItems : [],
+    };
+  }
+
+  private getExternalNotesFilePath(dirPath?: string): string | null {
+    const target = (dirPath ?? this.db?.settings?.notesStorageDir ?? '').trim();
+    if (!target) return null;
+    return path.join(target, 'chronos-notes.json');
+  }
+
+  private loadExternalProjectsState(dirPath: string): ProjectsState | null {
+    const filePath = path.join(dirPath, 'chronos-notes.json');
+    if (!fs.existsSync(filePath)) return null;
+    try {
+      const raw = fs.readFileSync(filePath, 'utf-8');
+      const parsed = JSON.parse(raw) as Partial<ProjectsState>;
+      return this.normalizeProjectsState(parsed);
+    } catch {
+      return null;
+    }
   }
 
   private loadDatabase(): DatabaseSchema {
@@ -302,28 +346,18 @@ export class JsonFileStorage implements StorageAdapter {
         },
       };
       const defaultProjects = createDefaultProjectsState();
-      const projectsState: ProjectsState = parsed.projectsState
-        ? {
-            projects: Array.isArray(parsed.projectsState.projects)
-              ? parsed.projectsState.projects
-              : [],
-            projectLinks: Array.isArray(parsed.projectsState.projectLinks)
-              ? parsed.projectsState.projectLinks
-              : [],
-            notes: Array.isArray(parsed.projectsState.notes)
-              ? parsed.projectsState.notes
-              : [],
-            noteLinks: Array.isArray(parsed.projectsState.noteLinks)
-              ? parsed.projectsState.noteLinks
-              : [],
-            todoCategories: Array.isArray(parsed.projectsState.todoCategories)
-              ? parsed.projectsState.todoCategories
-              : [],
-            todoItems: Array.isArray(parsed.projectsState.todoItems)
-              ? parsed.projectsState.todoItems
-              : [],
-          }
+      let projectsState: ProjectsState = parsed.projectsState
+        ? this.normalizeProjectsState(parsed.projectsState)
         : defaultProjects;
+
+      // If a custom cloud-synced notes directory is configured, prefer its chronos-notes.json
+      const customNotesDir = mergedSettings.notesStorageDir?.trim();
+      if (customNotesDir) {
+        const externalState = this.loadExternalProjectsState(customNotesDir);
+        if (externalState) {
+          projectsState = externalState;
+        }
+      }
 
       return {
         version: Math.max(3, parsed.version ?? 1),
@@ -353,7 +387,17 @@ export class JsonFileStorage implements StorageAdapter {
   private writeAtomic(targetPath: string, content: string | Buffer): void {
     const tempPath = `${targetPath}.tmp.${process.pid}.${Date.now()}`;
     fs.writeFileSync(tempPath, content);
-    fs.renameSync(tempPath, targetPath);
+    try {
+      fs.renameSync(tempPath, targetPath);
+    } catch {
+      // Fallback for cloud-synced folders (OneDrive / Google Drive) that momentarily lock rename
+      fs.writeFileSync(targetPath, content);
+      try {
+        fs.unlinkSync(tempPath);
+      } catch {
+        // ignore cleanup failure
+      }
+    }
   }
 
   getCalendars(): CalendarAgenda[] {
@@ -715,7 +759,105 @@ export class JsonFileStorage implements StorageAdapter {
   saveProjectsState(state: ProjectsState): ProjectsState {
     this.db.projectsState = state;
     this.persist();
+    const externalFile = this.getExternalNotesFilePath();
+    if (externalFile) {
+      try {
+        fs.mkdirSync(path.dirname(externalFile), { recursive: true });
+        this.writeAtomic(externalFile, JSON.stringify(state, null, 2));
+      } catch {
+        // Keep local database.json updated even if cloud folder is temporarily unavailable
+      }
+    }
     return this.db.projectsState;
+  }
+
+  getNotesStorageDir(): string {
+    return this.db.settings.notesStorageDir?.trim() || this.defaultDataDir;
+  }
+
+  inspectNotesDirectory(dirPath: string): {
+    hasExistingFile: boolean;
+    existingProjectsCount: number;
+    existingNotesCount: number;
+  } {
+    const loaded = this.loadExternalProjectsState(dirPath);
+    if (!loaded) {
+      return {
+        hasExistingFile: false,
+        existingProjectsCount: 0,
+        existingNotesCount: 0,
+      };
+    }
+    return {
+      hasExistingFile: true,
+      existingProjectsCount: loaded.projects.length,
+      existingNotesCount: loaded.notes.length,
+    };
+  }
+
+  setNotesStorageDir(
+    dirPath: string,
+    mode: 'migrate' | 'load'
+  ): { settings: AppSettings; projectsState: ProjectsState } {
+    const cleanDir = dirPath.trim();
+    fs.mkdirSync(cleanDir, { recursive: true });
+    const targetFile = path.join(cleanDir, 'chronos-notes.json');
+
+    if (mode === 'load') {
+      const external = this.loadExternalProjectsState(cleanDir);
+      if (external) {
+        this.db.projectsState = external;
+      } else {
+        this.writeAtomic(targetFile, JSON.stringify(this.db.projectsState, null, 2));
+      }
+    } else {
+      // 'migrate': copy all current notes & projects to the new directory
+      this.writeAtomic(targetFile, JSON.stringify(this.db.projectsState, null, 2));
+    }
+
+    this.db.settings = {
+      ...this.db.settings,
+      notesStorageDir: cleanDir,
+    };
+    this.persist();
+
+    return {
+      settings: this.db.settings,
+      projectsState: this.db.projectsState,
+    };
+  }
+
+  resetNotesStorageDir(): { settings: AppSettings; projectsState: ProjectsState } {
+    this.db.settings = {
+      ...this.db.settings,
+      notesStorageDir: undefined,
+    };
+    this.persist();
+    return {
+      settings: this.db.settings,
+      projectsState: this.db.projectsState,
+    };
+  }
+
+  reloadProjectsFromExternalDir(): {
+    ok: boolean;
+    error?: string;
+    projectsState?: ProjectsState;
+  } {
+    const customDir = this.db.settings.notesStorageDir?.trim();
+    if (!customDir) {
+      return { ok: false, error: 'Nenhuma pasta personalizada configurada.' };
+    }
+    const loaded = this.loadExternalProjectsState(customDir);
+    if (!loaded) {
+      return {
+        ok: false,
+        error: 'Arquivo chronos-notes.json não encontrado ou inválido nessa pasta.',
+      };
+    }
+    this.db.projectsState = loaded;
+    this.persist();
+    return { ok: true, projectsState: loaded };
   }
 
   getTodos(): GlobalTodoTask[] {

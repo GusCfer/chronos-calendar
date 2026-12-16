@@ -78,6 +78,16 @@ const chronosApi: ChronosAPI = {
     getState: () => ipcRenderer.invoke('chronos:projects:getState'),
     saveState: (next: ProjectsState) =>
       ipcRenderer.invoke('chronos:projects:saveState', next),
+    pickNotesDirectory: () =>
+      ipcRenderer.invoke('chronos:projects:pickNotesDirectory'),
+    setNotesDirectory: (dirPath: string, mode: 'migrate' | 'load') =>
+      ipcRenderer.invoke('chronos:projects:setNotesDirectory', dirPath, mode),
+    resetNotesDirectory: () =>
+      ipcRenderer.invoke('chronos:projects:resetNotesDirectory'),
+    reloadNotesFromDirectory: () =>
+      ipcRenderer.invoke('chronos:projects:reloadNotesFromDirectory'),
+    openNotesDirectory: () =>
+      ipcRenderer.invoke('chronos:projects:openNotesDirectory'),
   },
 
   todos: {

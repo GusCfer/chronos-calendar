@@ -219,7 +219,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 640,
     title: 'Chronos Calendar',
     icon: appIcon.isEmpty() ? undefined : appIcon,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0f19' : '#ffffff',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#ffffff',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -399,6 +399,61 @@ function registerIpcHandlers(): void {
   ipcMain.handle('chronos:projects:getState', () => storage.getProjectsState());
   ipcMain.handle('chronos:projects:saveState', (_e, next: ProjectsState) => {
     return storage.saveProjectsState(next);
+  });
+  ipcMain.handle('chronos:projects:pickNotesDirectory', async () => {
+    const res = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Selecionar pasta para salvar as notas (ex: OneDrive / Google Drive)',
+      defaultPath: storage.getNotesStorageDir(),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (res.canceled || res.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    const dirPath = res.filePaths[0];
+    const info = storage.inspectNotesDirectory(dirPath);
+    return {
+      canceled: false,
+      dirPath,
+      ...info,
+    };
+  });
+  ipcMain.handle(
+    'chronos:projects:setNotesDirectory',
+    (_e, dirPath: string, mode: 'migrate' | 'load') => {
+      try {
+        const res = storage.setNotesStorageDir(dirPath, mode);
+        return {
+          ok: true,
+          settings: getPublicSettings(),
+          projectsState: res.projectsState,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível configurar o diretório de notas.',
+        };
+      }
+    }
+  );
+  ipcMain.handle('chronos:projects:resetNotesDirectory', () => {
+    const res = storage.resetNotesStorageDir();
+    return {
+      ok: true,
+      settings: getPublicSettings(),
+      projectsState: res.projectsState,
+    };
+  });
+  ipcMain.handle('chronos:projects:reloadNotesFromDirectory', () => {
+    return storage.reloadProjectsFromExternalDir();
+  });
+  ipcMain.handle('chronos:projects:openNotesDirectory', async () => {
+    const dir = storage.getNotesStorageDir();
+    fs.mkdirSync(dir, { recursive: true });
+    await shell.openPath(dir);
+    return { ok: true };
   });
 
   // Todos Module

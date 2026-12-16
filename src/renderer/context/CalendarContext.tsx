@@ -33,6 +33,8 @@ interface CalendarContextValue {
   syncStatus: SyncStatus;
   projectsState: ProjectsState;
   updateProjectsState: (next: ProjectsState) => void;
+  setProjectsStateDirect: (next: ProjectsState) => void;
+  applySettingsDirect: (next: AppSettings) => void;
   todos: GlobalTodoTask[];
   updateTodos: (next: GlobalTodoTask[]) => void;
   activeView: CalendarViewType;
@@ -326,6 +328,14 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }, 180);
   }, []);
 
+  const setProjectsStateDirect = useCallback((next: ProjectsState) => {
+    setProjectsState(next);
+  }, []);
+
+  const applySettingsDirect = useCallback((next: AppSettings) => {
+    setSettings(next);
+  }, []);
+
   const updateTodos = useCallback((next: GlobalTodoTask[]) => {
     setTodos(next);
     if (todosSaveTimer.current !== null) {
@@ -361,6 +371,8 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       syncStatus,
       projectsState,
       updateProjectsState,
+      setProjectsStateDirect,
+      applySettingsDirect,
       todos,
       updateTodos,
       activeView,
@@ -398,6 +410,8 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       syncStatus,
       projectsState,
       updateProjectsState,
+      setProjectsStateDirect,
+      applySettingsDirect,
       todos,
       updateTodos,
       activeView,

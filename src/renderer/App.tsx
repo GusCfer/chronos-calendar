@@ -187,6 +187,8 @@ const CalendarShell: React.FC = () => {
         {appSection === 'projects' && (
           <ProjectsWorkspace
             state={projectsState}
+            notesStorageDir={settings.notesStorageDir}
+            onOpenStorageSettings={() => setSettingsModal({ open: true, tab: 'general' })}
             onChangeState={updateProjectsState}
           />
         )}

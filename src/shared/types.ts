@@ -85,6 +85,7 @@ export interface AppSettings {
   trayShortcut: string;
   trayShortcutEnabled: boolean;
   autoSyncIntervalMinutes: number;
+  notesStorageDir?: string;
   enabledModules: Record<string, boolean>;
   googleAuth: GoogleAuthPublicConfig;
 }
@@ -210,6 +211,33 @@ export interface ChronosAPI {
   projects: {
     getState: () => Promise<ProjectsState>;
     saveState: (next: ProjectsState) => Promise<ProjectsState>;
+    pickNotesDirectory: () => Promise<{
+      canceled: boolean;
+      dirPath?: string;
+      hasExistingFile?: boolean;
+      existingProjectsCount?: number;
+      existingNotesCount?: number;
+    }>;
+    setNotesDirectory: (
+      dirPath: string,
+      mode: 'migrate' | 'load'
+    ) => Promise<{
+      ok: boolean;
+      error?: string;
+      settings?: AppSettings;
+      projectsState?: ProjectsState;
+    }>;
+    resetNotesDirectory: () => Promise<{
+      ok: boolean;
+      settings: AppSettings;
+      projectsState: ProjectsState;
+    }>;
+    reloadNotesFromDirectory: () => Promise<{
+      ok: boolean;
+      error?: string;
+      projectsState?: ProjectsState;
+    }>;
+    openNotesDirectory: () => Promise<{ ok: boolean }>;
   };
   todos: {
     list: () => Promise<GlobalTodoTask[]>;

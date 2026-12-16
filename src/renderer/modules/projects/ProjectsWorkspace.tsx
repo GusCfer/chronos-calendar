@@ -8,6 +8,7 @@ import {
   FileText,
   FolderKanban,
   FolderPlus,
+  FolderSync,
   Pencil,
   Search,
   Trash2,
@@ -27,6 +28,8 @@ import { computeOrganicLayout } from './graphLayout';
 
 interface ProjectsWorkspaceProps {
   state: ProjectsState;
+  notesStorageDir?: string;
+  onOpenStorageSettings?: () => void;
   onChangeState: (next: ProjectsState) => void;
 }
 
@@ -44,6 +47,8 @@ type PendingDeleteAction =
 
 export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
   state,
+  notesStorageDir,
+  onOpenStorageSettings,
   onChangeState,
 }) => {
   const [stage, setStage] = useState<ActiveStage>({ type: 'global-graph' });
@@ -905,6 +910,36 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
             rootProjects.map((proj) => renderProjectBranch(proj, 0))
           )}
         </div>
+
+        {/* Bottom Storage Directory Indicator */}
+        {onOpenStorageSettings && (
+          <div className="p-2.5 border-t border-line-subtle bg-surface-subtle/40 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenStorageSettings}
+              title={
+                notesStorageDir
+                  ? `Salvando notas em: ${notesStorageDir} (clique para alterar)`
+                  : 'Salvando notas na pasta padrão local (clique para apontar para nuvem)'
+              }
+              className="w-full px-2.5 py-2 rounded-xl bg-surface-elevated border border-line-subtle hover:border-line-strong text-left flex items-center gap-2 transition-colors"
+            >
+              <FolderSync
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  notesStorageDir ? 'text-emerald-500' : 'text-content-muted'
+                }`}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] font-semibold text-content-primary truncate">
+                  {notesStorageDir ? 'Pasta na nuvem ativa' : 'Pasta de notas (Local)'}
+                </div>
+                <div className="text-[10px] text-content-muted truncate">
+                  {notesStorageDir || 'Clique para direcionar pasta...'}
+                </div>
+              </div>
+            </button>
+          </div>
+        )}
       </aside>
 
       {/* Main Content Stage */}
