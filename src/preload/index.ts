@@ -6,11 +6,9 @@ import type {
   ChronosAPI,
   CreateCalendarInput,
   CreateEventInput,
+  GlobalTodoTask,
   ProjectsState,
   SyncStatus,
-  TerminalCreateInput,
-  TerminalExitEvent,
-  TerminalOutputEvent,
   UpdateCalendarInput,
   UpdateEventInput,
 } from '../shared/types';
@@ -45,6 +43,8 @@ const chronosApi: ChronosAPI = {
       ipcRenderer.invoke('chronos:google:saveCredentials', clientId, clientSecret),
     importCredentialsFile: () =>
       ipcRenderer.invoke('chronos:google:importCredentialsFile'),
+    importCredentialsText: (rawJson: string) =>
+      ipcRenderer.invoke('chronos:google:importCredentialsText', rawJson),
     connect: () => ipcRenderer.invoke('chronos:google:connect'),
     disconnect: () => ipcRenderer.invoke('chronos:google:disconnect'),
     syncNow: () => ipcRenderer.invoke('chronos:google:syncNow'),
@@ -80,24 +80,10 @@ const chronosApi: ChronosAPI = {
       ipcRenderer.invoke('chronos:projects:saveState', next),
   },
 
-  terminals: {
-    create: (input?: TerminalCreateInput) =>
-      ipcRenderer.invoke('chronos:terminals:create', input),
-    write: (id: string, input: string) =>
-      ipcRenderer.invoke('chronos:terminals:write', id, input),
-    interrupt: (id: string) => ipcRenderer.invoke('chronos:terminals:interrupt', id),
-    kill: (id: string) => ipcRenderer.invoke('chronos:terminals:kill', id),
-    pickDirectory: () => ipcRenderer.invoke('chronos:terminals:pickDirectory'),
-    onOutput: (cb) => {
-      const listener = (_e: Electron.IpcRendererEvent, ev: TerminalOutputEvent) => cb(ev);
-      ipcRenderer.on('chronos:terminals:output', listener);
-      return () => ipcRenderer.removeListener('chronos:terminals:output', listener);
-    },
-    onExit: (cb) => {
-      const listener = (_e: Electron.IpcRendererEvent, ev: TerminalExitEvent) => cb(ev);
-      ipcRenderer.on('chronos:terminals:exit', listener);
-      return () => ipcRenderer.removeListener('chronos:terminals:exit', listener);
-    },
+  todos: {
+    list: () => ipcRenderer.invoke('chronos:todos:list'),
+    saveAll: (todos: GlobalTodoTask[]) =>
+      ipcRenderer.invoke('chronos:todos:saveAll', todos),
   },
 
   system: {

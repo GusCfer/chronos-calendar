@@ -34,6 +34,7 @@ interface InteractiveGraphCanvasProps {
   onDeleteEdge?: (edgeId: string) => void;
   onSelectNode?: (id: string) => void;
   onDoubleClickNode?: (id: string) => void;
+  onContextMenuNode?: (id: string, e: React.MouseEvent) => void;
   onAutoLayout?: () => void;
   onCreateAction?: { label: string; onClick: () => void };
 }
@@ -72,6 +73,7 @@ export const InteractiveGraphCanvas: React.FC<InteractiveGraphCanvasProps> = ({
   onDeleteEdge,
   onSelectNode,
   onDoubleClickNode,
+  onContextMenuNode,
   onAutoLayout,
   onCreateAction,
 }) => {
@@ -441,6 +443,12 @@ export const InteractiveGraphCanvas: React.FC<InteractiveGraphCanvasProps> = ({
                   onDoubleClick={(e) => {
                     e.stopPropagation();
                     onDoubleClickNode?.(node.id);
+                  }}
+                  onContextMenu={(e) => {
+                    if (!onContextMenuNode) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onContextMenuNode(node.id, e);
                   }}
                   className="cursor-pointer"
                 >

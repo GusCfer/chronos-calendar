@@ -3,6 +3,7 @@ import { Check, Trash2, X } from 'lucide-react';
 import type { CalendarAgenda } from '@shared/types';
 import { AGENDA_COLOR_PRESETS } from '@shared/colors';
 import { useCalendar } from '@renderer/context/CalendarContext';
+import { ConfirmDialog } from '@renderer/components/ConfirmDialog';
 
 interface CalendarModalProps {
   calendar: CalendarAgenda | null;
@@ -21,6 +22,7 @@ export const CalendarModal: React.FC<CalendarModalProps> = ({ calendar, onClose 
   );
   const [syncEnabled, setSyncEnabled] = useState(calendar?.syncEnabled ?? true);
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,12 +53,9 @@ export const CalendarModal: React.FC<CalendarModalProps> = ({ calendar, onClose 
     }
   };
 
-  const handleDelete = async () => {
+  const handleConfirmDelete = async () => {
     if (!calendar) return;
-    const confirmed = window.confirm(
-      `Excluir a agenda "${calendar.name}" e todas as suas atividades?`
-    );
-    if (!confirmed) return;
+    setConfirmDeleteOpen(false);
     await deleteCalendar(calendar.id);
     onClose();
   };
@@ -195,7 +194,7 @@ export const CalendarModal: React.FC<CalendarModalProps> = ({ calendar, onClose 
             {isEditing && !calendar?.isPrimary ? (
               <button
                 type="button"
-                onClick={handleDelete}
+                onClick={() => setConfirmDeleteOpen(true)}
                 className="px-3 py-2 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 inline-flex items-center gap-1.5 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -224,6 +223,15 @@ export const CalendarModal: React.FC<CalendarModalProps> = ({ calendar, onClose 
           </div>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Excluir Agenda"
+        message={`Excluir a agenda "${calendar?.name ?? ''}" e todas as suas atividades?`}
+        confirmLabel="Excluir"
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 };

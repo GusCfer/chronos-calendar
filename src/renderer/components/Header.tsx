@@ -5,13 +5,13 @@ import {
   ChevronRight,
   CloudOff,
   FolderKanban,
+  ListChecks,
   Menu,
   Moon,
   RefreshCw,
   Search,
   Settings,
   Sun,
-  Terminal,
   X,
 } from 'lucide-react';
 import { useCalendar } from '@renderer/context/CalendarContext';
@@ -25,8 +25,8 @@ import {
 } from '@shared/dateUtils';
 
 interface HeaderProps {
-  appSection: 'calendar' | 'projects' | 'terminals';
-  onChangeAppSection: (section: 'calendar' | 'projects' | 'terminals') => void;
+  appSection: 'calendar' | 'projects' | 'todos';
+  onChangeAppSection: (section: 'calendar' | 'projects' | 'todos') => void;
   onToggleSidebar: () => void;
   onOpenSettings: (tab?: 'general' | 'google' | 'notifications' | 'modules') => void;
 }
@@ -162,15 +162,15 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onChangeAppSection('terminals')}
+            onClick={() => onChangeAppSection('todos')}
             className={`px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all ${
-              appSection === 'terminals'
+              appSection === 'todos'
                 ? 'bg-surface-elevated text-accent shadow-sm'
                 : 'text-content-secondary hover:text-content-primary'
             }`}
           >
-            <Terminal className="w-3.5 h-3.5" />
-            <span>Terminais</span>
+            <ListChecks className="w-3.5 h-3.5" />
+            <span>TO-DO</span>
           </button>
         </div>
 

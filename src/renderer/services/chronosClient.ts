@@ -6,6 +6,7 @@ import type {
   ChronosAPI,
   CreateCalendarInput,
   CreateEventInput,
+  GlobalTodoTask,
   ProjectsState,
   SyncStatus,
   UpdateCalendarInput,
@@ -70,6 +71,7 @@ function createFallbackClient(): ChronosAPI {
         todoCategories: [],
         todoItems: [],
       },
+      todos: [],
     };
     localStorage.setItem(FALLBACK_KEY, JSON.stringify(initial));
     return initial;
@@ -208,6 +210,10 @@ function createFallbackClient(): ChronosAPI {
         ok: false,
         error: 'Disponível apenas no aplicativo desktop Electron.',
       }),
+      importCredentialsText: async () => ({
+        ok: false,
+        error: 'Disponível apenas no aplicativo desktop Electron.',
+      }),
       connect: async () => ({
         ok: false,
         error: 'Conexão OAuth disponível apenas no aplicativo desktop Electron.',
@@ -248,18 +254,14 @@ function createFallbackClient(): ChronosAPI {
         return next;
       },
     },
-    terminals: {
-      create: async () => ({
-        id: 'web-mock',
-        shell: 'powershell' as const,
-        cwd: 'C:\\',
-      }),
-      write: async () => ({ ok: false }),
-      interrupt: async () => ({ ok: false }),
-      kill: async () => ({ ok: false }),
-      pickDirectory: async () => ({ canceled: true }),
-      onOutput: () => () => {},
-      onExit: () => () => {},
+    todos: {
+      list: async () => load().todos ?? [],
+      saveAll: async (todos: GlobalTodoTask[]) => {
+        const db = load();
+        db.todos = todos;
+        save(db);
+        return todos;
+      },
     },
     system: {
       openExternal: async (url: string) => {

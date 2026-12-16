@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -8,13 +8,13 @@ import {
   FileText,
   FolderKanban,
   FolderPlus,
-  Network,
   Pencil,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
 import type { ProjectFolder, ProjectNote, ProjectsState } from '@shared/types';
+import { ConfirmDialog } from '@renderer/components/ConfirmDialog';
 import {
   InteractiveGraphCanvas,
   type GraphEdgeItem,
@@ -32,8 +32,15 @@ interface ProjectsWorkspaceProps {
 
 type ActiveStage =
   | { type: 'global-graph' }
-  | { type: 'project-graph'; projectId: string }
   | { type: 'note-editor'; noteId: string };
+
+type TreeContextMenu =
+  | { kind: 'project'; projectId: string; x: number; y: number }
+  | { kind: 'note'; noteId: string; x: number; y: number };
+
+type PendingDeleteAction =
+  | { kind: 'project'; project: ProjectFolder }
+  | { kind: 'note'; note: ProjectNote };
 
 export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
   state,
@@ -41,16 +48,37 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
 }) => {
   const [stage, setStage] = useState<ActiveStage>({ type: 'global-graph' });
   const [treeSearch, setTreeSearch] = useState('');
-  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>(() => {
-    const map: Record<string, boolean> = {};
-    for (const p of state.projects) map[p.id] = true;
-    return map;
-  });
+  // All projects & notes start collapsed/minimized by default
+  const [expandedProjects, setExpandedProjects] = useState<Record<string, boolean>>({});
   const [projectModal, setProjectModal] = useState<{
     open: boolean;
     project: ProjectFolder | null;
     parentProjectId: string | null;
   }>({ open: false, project: null, parentProjectId: null });
+  const [contextMenu, setContextMenu] = useState<TreeContextMenu | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDeleteAction | null>(null);
+  const [renameNoteModal, setRenameNoteModal] = useState<{
+    open: boolean;
+    noteId: string;
+    title: string;
+  }>({ open: false, noteId: '', title: '' });
+
+  // Close right-click context menu on outside click, blur, or Escape
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('blur', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('blur', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [contextMenu]);
 
   const projectMap = useMemo(
     () => new Map(state.projects.map((p) => [p.id, p])),
@@ -347,10 +375,9 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
 
       setExpandedProjects((prev) => ({
         ...prev,
-        [newProject.id]: true,
         ...(data.parentProjectId ? { [data.parentProjectId]: true } : {}),
       }));
-      setStage({ type: 'project-graph', projectId: newProject.id });
+      setStage({ type: 'global-graph' });
     }
   };
 
@@ -374,10 +401,7 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
       ),
     });
 
-    if (
-      (stage.type === 'note-editor' && !remainingNoteIds.has(stage.noteId)) ||
-      (stage.type === 'project-graph' && doomedIds.has(stage.projectId))
-    ) {
+    if (stage.type === 'note-editor' && !remainingNoteIds.has(stage.noteId)) {
       setStage({ type: 'global-graph' });
     }
   };
@@ -419,7 +443,6 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
   };
 
   const handleDeleteNote = (id: string) => {
-    const deleted = state.notes.find((n) => n.id === id);
     onChangeState({
       ...state,
       notes: state.notes.filter((n) => n.id !== id),
@@ -428,11 +451,7 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
       ),
     });
     if (stage.type === 'note-editor' && stage.noteId === id) {
-      if (deleted && projectMap.has(deleted.projectId)) {
-        setStage({ type: 'project-graph', projectId: deleted.projectId });
-      } else {
-        setStage({ type: 'global-graph' });
-      }
+      setStage({ type: 'global-graph' });
     }
   };
 
@@ -523,9 +542,24 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
     if (prefixedId.startsWith('note:')) {
       setStage({ type: 'note-editor', noteId: prefixedId.slice(5) });
     } else if (prefixedId.startsWith('proj:')) {
-      const projId = prefixedId.slice(5);
-      setExpandedProjects((prev) => ({ ...prev, [projId]: true }));
-      setStage({ type: 'project-graph', projectId: projId });
+      const proj = projectMap.get(prefixedId.slice(5));
+      if (proj) {
+        setProjectModal({
+          open: true,
+          project: proj,
+          parentProjectId: proj.parentProjectId ?? null,
+        });
+      }
+    }
+  };
+
+  const handleContextMenuUnifiedNode = (prefixedId: string, e: React.MouseEvent) => {
+    const x = Math.min(e.clientX, window.innerWidth - 210);
+    const y = Math.min(e.clientY, window.innerHeight - 190);
+    if (prefixedId.startsWith('proj:')) {
+      setContextMenu({ kind: 'project', projectId: prefixedId.slice(5), x, y });
+    } else if (prefixedId.startsWith('note:')) {
+      setContextMenu({ kind: 'note', noteId: prefixedId.slice(5), x, y });
     }
   };
 
@@ -579,12 +613,10 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
     return { q, matchedNotes, directMatchedProjects, visibleProjects };
   }, [treeSearch, state.projects, state.notes, projectMap]);
 
-  // Active graph data (Global OR Per-Project)
-  const activeGraphScope =
-    stage.type === 'project-graph' ? stage.projectId : null;
+  // Global unified graph data (all projects, subprojects, and notes)
   const activeGraphData = useMemo(
-    () => buildUnifiedGraph(activeGraphScope),
-    [activeGraphScope, state.projects, state.notes, state.projectLinks, state.noteLinks, projectMap]
+    () => buildUnifiedGraph(null),
+    [state.projects, state.notes, state.projectLinks, state.noteLinks, projectMap]
   );
 
   // Active Note for Full-Width Editor
@@ -624,7 +656,7 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
     setStage({ type: 'note-editor', noteId: created.id });
   };
 
-  // Recursive Tree Renderer (Project -> Grafo do Projeto + Subprojetos + Folhas)
+  // Recursive Tree Renderer (Project -> Subprojetos + Folhas)
   const renderProjectBranch = (proj: ProjectFolder, depth = 0): React.ReactNode => {
     if (searchFilter && !searchFilter.visibleProjects.has(proj.id)) {
       return null;
@@ -640,12 +672,19 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
         ? allProjNotes.filter((n) => searchFilter.matchedNotes.has(n.id))
         : allProjNotes;
 
-    const isProjectGraphActive =
-      stage.type === 'project-graph' && stage.projectId === proj.id;
-
     return (
       <div key={proj.id} className="space-y-0.5">
         <div
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({
+              kind: 'project',
+              projectId: proj.id,
+              x: Math.min(e.clientX, window.innerWidth - 210),
+              y: Math.min(e.clientY, window.innerHeight - 190),
+            });
+          }}
           className="group flex items-center gap-1 px-1.5 py-1.5 rounded-lg hover:bg-surface-hover transition-colors"
           style={{ paddingLeft: `${6 + depth * 14}px` }}
         >
@@ -724,25 +763,6 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
 
         {expanded && (
           <div className="space-y-0.5">
-            {/* Per-Project Graph item inside the project itself */}
-            {!searchFilter && (
-              <button
-                type="button"
-                onClick={() =>
-                  setStage({ type: 'project-graph', projectId: proj.id })
-                }
-                style={{ paddingLeft: `${26 + depth * 14}px` }}
-                className={`w-full flex items-center gap-1.5 pr-2 py-1 rounded-md text-xs truncate transition-colors ${
-                  isProjectGraphActive
-                    ? 'bg-accent-soft text-accent font-semibold'
-                    : 'text-content-secondary hover:bg-surface-hover hover:text-content-primary'
-                }`}
-              >
-                <Network className="w-3.5 h-3.5 shrink-0 text-accent" />
-                <span className="truncate">Grafo do Projeto</span>
-              </button>
-            )}
-
             {/* Nested Subprojects */}
             {childrenProjects.map((child) => renderProjectBranch(child, depth + 1))}
 
@@ -755,6 +775,16 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
                   key={note.id}
                   type="button"
                   onClick={() => setStage({ type: 'note-editor', noteId: note.id })}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setContextMenu({
+                      kind: 'note',
+                      noteId: note.id,
+                      x: Math.min(e.clientX, window.innerWidth - 210),
+                      y: Math.min(e.clientY, window.innerHeight - 160),
+                    });
+                  }}
                   style={{ paddingLeft: `${26 + depth * 14}px` }}
                   className={`w-full flex items-center gap-1.5 pr-2 py-1 rounded-md text-xs truncate transition-colors ${
                     isOpen
@@ -778,8 +808,14 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
     [state.projects, projectMap]
   );
 
-  const focusedProject =
-    stage.type === 'project-graph' ? projectMap.get(stage.projectId) ?? null : null;
+  const contextMenuProject =
+    contextMenu?.kind === 'project'
+      ? projectMap.get(contextMenu.projectId) ?? null
+      : null;
+  const contextMenuNote =
+    contextMenu?.kind === 'note'
+      ? state.notes.find((n) => n.id === contextMenu.noteId) ?? null
+      : null;
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-surface-base">
@@ -873,14 +909,10 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
 
       {/* Main Content Stage */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-        {(stage.type === 'global-graph' || stage.type === 'project-graph') && (
+        {stage.type === 'global-graph' && (
           <InteractiveGraphCanvas
-            title={
-              focusedProject
-                ? `Grafo — ${getProjectBreadcrumb(focusedProject.id)}`
-                : 'Grafo Geral — Projetos, Subprojetos e Folhas'
-            }
-            hint="Arraste bolinhas para posicionar • Arraste o pontinho lateral para conectar projetos ou folhas • Clique duplo na folha para editar"
+            title="Grafo Geral — Projetos, Subprojetos e Folhas"
+            hint="Arraste bolinhas para posicionar • Arraste o pontinho lateral para conectar • Clique duplo para abrir • Botão direito para editar ou excluir"
             nodes={activeGraphData.nodes}
             edges={activeGraphData.edges}
             emptyMessage="Crie seu primeiro projeto para visualizar a árvore de nodos."
@@ -888,28 +920,17 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
             onConnectNodes={handleConnectUnifiedNodes}
             onDeleteEdge={handleDeleteUnifiedEdge}
             onDoubleClickNode={handleDoubleClickUnifiedNode}
-            onAutoLayout={() =>
-              onChangeState(runOrganicAutoLayout(state, activeGraphScope))
-            }
-            onCreateAction={
-              focusedProject
-                ? {
-                    label: 'Nova Folha',
-                    onClick: () => {
-                      const created = handleCreateNote(focusedProject.id);
-                      setStage({ type: 'note-editor', noteId: created.id });
-                    },
-                  }
-                : {
-                    label: 'Novo Projeto',
-                    onClick: () =>
-                      setProjectModal({
-                        open: true,
-                        project: null,
-                        parentProjectId: null,
-                      }),
-                  }
-            }
+            onContextMenuNode={handleContextMenuUnifiedNode}
+            onAutoLayout={() => onChangeState(runOrganicAutoLayout(state, null))}
+            onCreateAction={{
+              label: 'Novo Projeto',
+              onClick: () =>
+                setProjectModal({
+                  open: true,
+                  project: null,
+                  parentProjectId: null,
+                }),
+            }}
           />
         )}
 
@@ -941,29 +962,18 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() =>
-                    setStage({
-                      type: 'project-graph',
-                      projectId: activeNoteProject.id,
-                    })
-                  }
-                  title="Ver grafo deste projeto"
+                  onClick={() => setStage({ type: 'global-graph' })}
+                  title="Voltar ao Grafo Geral"
                   className="px-2.5 py-1.5 rounded-lg border border-line-subtle bg-surface-subtle hover:bg-surface-hover text-xs font-medium text-content-secondary hover:text-content-primary inline-flex items-center gap-1.5"
                 >
-                  <Network className="w-3.5 h-3.5 text-accent" />
-                  Grafo do Projeto
+                  <FolderKanban className="w-3.5 h-3.5 text-accent" />
+                  Grafo Geral
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `Excluir a folha "${activeNote.title || 'Sem título'}"?`
-                      )
-                    ) {
-                      handleDeleteNote(activeNote.id);
-                    }
-                  }}
+                  onClick={() =>
+                    setPendingDelete({ kind: 'note', note: activeNote })
+                  }
                   title="Excluir folha"
                   className="p-1.5 rounded-lg text-content-muted hover:text-rose-500 hover:bg-rose-500/10"
                 >
@@ -991,7 +1001,7 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
               </span>
               {activeNoteBacklinks.length === 0 ? (
                 <span className="text-[11px] text-content-muted">
-                  Use <strong>Vincular folha</strong> ou arraste bolinhas no <strong>Grafo do Projeto</strong>.
+                  Use <strong>Vincular folha</strong> ou arraste bolinhas no <strong>Grafo Geral</strong>.
                 </span>
               ) : (
                 activeNoteBacklinks.map((b) => (
@@ -1009,6 +1019,211 @@ export const ProjectsWorkspace: React.FC<ProjectsWorkspaceProps> = ({
           </div>
         )}
       </div>
+
+      {/* Right-Click Context Menu for Projects & Notes */}
+      {contextMenu && (contextMenuProject || contextMenuNote) && (
+        <div
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          className="fixed z-[80] w-48 rounded-xl bg-surface-elevated border border-line-strong shadow-2xl p-1.5 text-xs"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {contextMenuProject && (
+            <>
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase text-content-muted truncate">
+                {contextMenuProject.name}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const created = handleCreateNote(contextMenuProject.id);
+                  setStage({ type: 'note-editor', noteId: created.id });
+                  setContextMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg text-content-primary hover:bg-surface-hover inline-flex items-center gap-2"
+              >
+                <FilePlus2 className="w-3.5 h-3.5 text-accent" />
+                Nova folha
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectModal({
+                    open: true,
+                    project: null,
+                    parentProjectId: contextMenuProject.id,
+                  });
+                  setContextMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg text-content-primary hover:bg-surface-hover inline-flex items-center gap-2"
+              >
+                <FolderPlus className="w-3.5 h-3.5 text-accent" />
+                Novo subprojeto
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectModal({
+                    open: true,
+                    project: contextMenuProject,
+                    parentProjectId: contextMenuProject.parentProjectId ?? null,
+                  });
+                  setContextMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg text-content-primary hover:bg-surface-hover inline-flex items-center gap-2"
+              >
+                <Pencil className="w-3.5 h-3.5 text-content-secondary" />
+                Editar projeto
+              </button>
+              <div className="my-1 border-t border-line-subtle" />
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingDelete({ kind: 'project', project: contextMenuProject });
+                  setContextMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 font-semibold inline-flex items-center gap-2"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Excluir projeto
+              </button>
+            </>
+          )}
+
+          {contextMenuNote && (
+            <>
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase text-content-muted truncate">
+                {contextMenuNote.title || 'Sem título'}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setStage({ type: 'note-editor', noteId: contextMenuNote.id });
+                  setContextMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg text-content-primary hover:bg-surface-hover inline-flex items-center gap-2"
+              >
+                <FileText className="w-3.5 h-3.5 text-accent" />
+                Abrir / Editar nota
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRenameNoteModal({
+                    open: true,
+                    noteId: contextMenuNote.id,
+                    title: contextMenuNote.title,
+                  });
+                  setContextMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg text-content-primary hover:bg-surface-hover inline-flex items-center gap-2"
+              >
+                <Pencil className="w-3.5 h-3.5 text-content-secondary" />
+                Renomear nota
+              </button>
+              <div className="my-1 border-t border-line-subtle" />
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingDelete({ kind: 'note', note: contextMenuNote });
+                  setContextMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 font-semibold inline-flex items-center gap-2"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Excluir nota
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Quick Rename Note Modal */}
+      {renameNoteModal.open && (
+        <div
+          className="fixed inset-0 z-[85] bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setRenameNoteModal({ open: false, noteId: '', title: '' })}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-surface-elevated border border-line-subtle shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-line-subtle">
+              <h3 className="font-bold text-sm text-content-primary">Renomear Nota</h3>
+              <button
+                type="button"
+                onClick={() => setRenameNoteModal({ open: false, noteId: '', title: '' })}
+                className="p-1.5 rounded-lg text-content-muted hover:text-content-primary hover:bg-surface-hover"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!renameNoteModal.title.trim()) return;
+                handleUpdateNote(renameNoteModal.noteId, {
+                  title: renameNoteModal.title.trim(),
+                });
+                setRenameNoteModal({ open: false, noteId: '', title: '' });
+              }}
+              className="p-5 space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-content-secondary mb-1.5">
+                  Título da nota *
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  value={renameNoteModal.title}
+                  onChange={(e) =>
+                    setRenameNoteModal((prev) => ({ ...prev, title: e.target.value }))
+                  }
+                  placeholder="Nome da nota..."
+                  className="w-full px-3 py-2 rounded-xl bg-surface-subtle border border-line-subtle text-sm text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-line-subtle">
+                <button
+                  type="button"
+                  onClick={() => setRenameNoteModal({ open: false, noteId: '', title: '' })}
+                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-content-secondary hover:bg-surface-hover"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-3.5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Custom Non-Blocking Confirm Dialog (prevents Electron focus lock!) */}
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={pendingDelete?.kind === 'project' ? 'Excluir Projeto' : 'Excluir Nota'}
+        message={
+          pendingDelete?.kind === 'project'
+            ? `Excluir "${pendingDelete.project.name}", seus subprojetos e todas as folhas dele?`
+            : `Excluir a folha "${pendingDelete?.note.title || 'Sem título'}"?`
+        }
+        confirmLabel="Excluir"
+        onConfirm={() => {
+          if (pendingDelete?.kind === 'project') {
+            handleDeleteProject(pendingDelete.project.id);
+          } else if (pendingDelete?.kind === 'note') {
+            handleDeleteNote(pendingDelete.note.id);
+          }
+          setPendingDelete(null);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
 
       {projectModal.open && (
         <ProjectModal

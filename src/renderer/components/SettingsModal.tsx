@@ -37,7 +37,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     settings,
     syncStatus,
     updateSettings,
+    saveGoogleCredentials,
     importGoogleCredentialsFile,
+    importGoogleCredentialsText,
     connectGoogle,
     disconnectGoogle,
     syncNow,
@@ -50,6 +52,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [showManualGoogle, setShowManualGoogle] = useState(false);
+  const [pastedJson, setPastedJson] = useState('');
+  const [manualClientId, setManualClientId] = useState(settings.googleAuth.clientId || '');
+  const [manualClientSecret, setManualClientSecret] = useState(
+    settings.googleAuth.clientSecret || ''
+  );
   const [appVersion, setAppVersion] = useState('1.2.0');
   const [updateChecking, setUpdateChecking] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -143,6 +151,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const res = await importGoogleCredentialsFile();
     if (res.cancelled) return;
     if (res.ok) {
+      setShowManualGoogle(false);
       setAuthFeedback({
         type: 'success',
         text: 'Credencial do app importada! Agora clique em "Entrar com o Google" para abrir o navegador.',
@@ -153,6 +162,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         text: res.error || 'Não foi possível importar o arquivo JSON.',
       });
     }
+  };
+
+  const handleSavePastedJson = async () => {
+    setAuthFeedback(null);
+    if (!pastedJson.trim()) return;
+    const res = await importGoogleCredentialsText(pastedJson.trim());
+    if (res.ok) {
+      setPastedJson('');
+      setShowManualGoogle(false);
+      setAuthFeedback({
+        type: 'success',
+        text: 'JSON salvo com sucesso! Agora clique em "Entrar com o Google" para conectar.',
+      });
+    } else {
+      setAuthFeedback({
+        type: 'error',
+        text: res.error || 'JSON inválido. Verifique o conteúdo colado.',
+      });
+    }
+  };
+
+  const handleSaveManualCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthFeedback(null);
+    if (!manualClientId.trim()) {
+      setAuthFeedback({ type: 'error', text: 'Informe o Client ID.' });
+      return;
+    }
+    await saveGoogleCredentials(manualClientId.trim(), manualClientSecret.trim());
+    setShowManualGoogle(false);
+    setAuthFeedback({
+      type: 'success',
+      text: 'Credenciais salvas! Agora clique em "Entrar com o Google" para conectar.',
+    });
   };
 
   const handleDisconnect = async () => {
@@ -511,6 +554,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {googleConfigured ? (
                   <div className="p-4 rounded-xl bg-surface-subtle border border-line-subtle space-y-3">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Credenciais do app já embutidas — não precisa baixar nenhum JSON!
+                    </div>
                     <p className="text-xs text-content-secondary">
                       Clique abaixo para abrir o navegador, escolher sua conta Google e
                       sincronizar automaticamente suas agendas e atividades.
@@ -550,15 +597,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ) : (
                   <div className="p-4 rounded-xl bg-surface-subtle border border-line-subtle space-y-3">
                     <div className="text-xs font-bold text-content-primary">
-                      Configuração única do aplicativo (1 vez)
+                      Configuração rápida do Google Calendar
                     </div>
                     <p className="text-xs text-content-secondary leading-relaxed">
-                      Para habilitar o login com 1 clique no navegador, importe o arquivo{' '}
+                      Importe o arquivo{' '}
                       <code className="px-1 py-0.5 rounded bg-surface-elevated text-[11px]">
-                        client_secret_*.json
-                      </code>{' '}
-                      baixado do Google Cloud Console. Depois disso, o botão{' '}
-                      <strong>Entrar com o Google</strong> abrirá o navegador diretamente.
+                        google-oauth.json
+                      </code>
+                      , ou — se a rede do trabalho bloqueia o Google Cloud — cole o texto do
+                      JSON ou informe o Client ID/Secret manualmente abaixo.
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
@@ -567,7 +614,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         className="px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors"
                       >
                         <FileUp className="w-4 h-4" />
-                        Importar JSON do Google Cloud
+                        Importar arquivo JSON
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowManualGoogle((v) => !v)}
+                        className="px-3 py-2 rounded-xl border border-line-strong text-content-primary hover:bg-surface-hover text-xs font-semibold"
+                      >
+                        {showManualGoogle ? 'Ocultar configuração manual' : 'Colar JSON / Client ID'}
                       </button>
                       <button
                         type="button"
@@ -576,11 +630,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             'https://console.cloud.google.com/apis/credentials'
                           )
                         }
-                        className="px-3 py-2 rounded-xl border border-line-strong text-content-primary hover:bg-surface-hover text-xs font-semibold inline-flex items-center gap-1.5"
+                        className="px-3 py-2 rounded-xl border border-line-subtle text-content-secondary hover:bg-surface-hover text-xs font-medium inline-flex items-center gap-1.5"
                       >
-                        Abrir Google Cloud
+                        Google Cloud
                         <ExternalLink className="w-3.5 h-3.5" />
                       </button>
+                    </div>
+                  </div>
+                )}
+
+                {(!googleConfigured || showManualGoogle) && showManualGoogle && (
+                  <div className="p-4 rounded-xl bg-surface-subtle border border-line-subtle space-y-4">
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-content-primary">
+                        Opção A — Colar conteúdo do JSON diretamente
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={pastedJson}
+                        onChange={(e) => setPastedJson(e.target.value)}
+                        placeholder='Cole aqui o texto do arquivo google-oauth.json (ex: {"installed":{"client_id":"...","client_secret":"..."}})'
+                        className="w-full px-3 py-2 rounded-xl bg-surface-elevated border border-line-subtle font-mono text-[11px] text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent resize-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleSavePastedJson()}
+                        disabled={!pastedJson.trim()}
+                        className="px-3.5 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-45 text-white text-xs font-semibold"
+                      >
+                        Salvar JSON colado
+                      </button>
+                    </div>
+
+                    <div className="border-t border-line-subtle pt-3">
+                      <form onSubmit={handleSaveManualCredentials} className="space-y-2.5">
+                        <div className="text-xs font-bold text-content-primary">
+                          Opção B — Informar Client ID e Client Secret manualmente
+                        </div>
+                        <input
+                          type="text"
+                          value={manualClientId}
+                          onChange={(e) => setManualClientId(e.target.value)}
+                          placeholder="Client ID (ex: 123456-xxxx.apps.googleusercontent.com)"
+                          className="w-full px-3 py-2 rounded-xl bg-surface-elevated border border-line-subtle text-xs text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent"
+                        />
+                        <input
+                          type="password"
+                          value={manualClientSecret}
+                          onChange={(e) => setManualClientSecret(e.target.value)}
+                          placeholder="Client Secret (ex: GOCSPX-...)"
+                          className="w-full px-3 py-2 rounded-xl bg-surface-elevated border border-line-subtle text-xs text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!manualClientId.trim()}
+                          className="px-3.5 py-1.5 rounded-lg bg-accent hover:bg-accent-hover disabled:opacity-45 text-white text-xs font-semibold"
+                        >
+                          Salvar credenciais
+                        </button>
+                      </form>
                     </div>
                   </div>
                 )}
@@ -598,13 +706,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
 
                 {googleConfigured && (
-                  <div className="flex justify-end">
+                  <div className="flex items-center justify-end gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualGoogle((v) => !v)}
+                      className="text-[11px] text-content-muted hover:text-content-primary underline"
+                    >
+                      {showManualGoogle ? 'Ocultar opções avançadas' : 'Colar JSON / Client ID manualmente'}
+                    </button>
                     <button
                       type="button"
                       onClick={handleImportJson}
                       className="text-[11px] text-content-muted hover:text-content-primary underline"
                     >
-                      Atualizar arquivo google-oauth.json do app
+                      Atualizar arquivo google-oauth.json
                     </button>
                   </div>
                 )}

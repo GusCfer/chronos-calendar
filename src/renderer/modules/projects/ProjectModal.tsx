@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Trash2, X } from 'lucide-react';
 import type { ProjectFolder } from '@shared/types';
 import { AGENDA_COLOR_PRESETS } from '@shared/colors';
+import { ConfirmDialog } from '@renderer/components/ConfirmDialog';
 
 interface ProjectModalProps {
   project: ProjectFolder | null;
@@ -35,6 +36,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     project?.color ?? parentObj?.color ?? AGENDA_COLOR_PRESETS[1].hex
   );
   const [selectedParentId, setSelectedParentId] = useState<string>(initialParentId ?? '');
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   // Prevent selecting self as parent when editing
   const parentOptions = allProjects.filter((p) => p.id !== project?.id);
@@ -165,16 +167,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
             {isEditing && project && onDelete ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Excluir "${project.name}", seus subprojetos e todas as folhas dele?`
-                    )
-                  ) {
-                    onDelete(project.id);
-                    onClose();
-                  }
-                }}
+                onClick={() => setConfirmDeleteOpen(true)}
                 className="px-3 py-2 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 inline-flex items-center gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -202,6 +195,21 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
           </div>
         </form>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Excluir Projeto"
+        message={`Excluir "${project?.name ?? ''}", seus subprojetos e todas as folhas dele?`}
+        confirmLabel="Excluir"
+        onConfirm={() => {
+          setConfirmDeleteOpen(false);
+          if (project && onDelete) {
+            onDelete(project.id);
+            onClose();
+          }
+        }}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
     </div>
   );
 };

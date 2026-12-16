@@ -3,6 +3,8 @@ import {
   Bold,
   CheckSquare,
   Code,
+  Eye,
+  FileCode2,
   Heading1,
   Heading2,
   Heading3,
@@ -287,6 +289,7 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadedNoteIdRef = useRef<string | null>(null);
   const [linkMenuOpen, setLinkMenuOpen] = useState(false);
+  const [rawMode, setRawMode] = useState(false);
   const [imageContextMenu, setImageContextMenu] = useState<{
     x: number;
     y: number;
@@ -305,15 +308,28 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
     };
   }, [imageContextMenu]);
 
-  // Only hydrate DOM when switching notes (prevents cursor jumps while typing!)
+  // Hydrate DOM when switching notes or exiting raw Markdown mode
   useEffect(() => {
+    if (rawMode) return;
     const el = editorRef.current;
     if (!el) return;
     if (loadedNoteIdRef.current !== currentNoteId) {
       el.innerHTML = markdownToEditorHtml(content);
       loadedNoteIdRef.current = currentNoteId;
     }
-  }, [currentNoteId, content]);
+  }, [currentNoteId, content, rawMode]);
+
+  const handleToggleRawMode = () => {
+    if (rawMode) {
+      // Switching from raw Markdown back to WYSIWYG: force re-hydration
+      loadedNoteIdRef.current = null;
+      setRawMode(false);
+    } else {
+      setLinkMenuOpen(false);
+      setImageContextMenu(null);
+      setRawMode(true);
+    }
+  };
 
   const syncMarkdown = () => {
     const el = editorRef.current;
@@ -686,7 +702,8 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden bg-surface-base">
       {/* Sleek Single-Bar Obsidian Formatting Toolbar */}
-      <div className="px-5 py-2 border-b border-line-subtle bg-surface-subtle/40 flex items-center gap-1 flex-wrap shrink-0 relative">
+      <div className="px-5 py-2 border-b border-line-subtle bg-surface-subtle/40 flex items-center justify-between gap-2 flex-wrap shrink-0 relative">
+        <div className={`flex items-center gap-1 flex-wrap ${rawMode ? 'opacity-40 pointer-events-none' : ''}`}>
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
@@ -866,25 +883,72 @@ export const ObsidianMarkdownEditor: React.FC<ObsidianMarkdownEditorProps> = ({
             </div>
           )}
         </div>
+        </div>
+
+        {/* Raw Markdown Toggle Button */}
+        <button
+          type="button"
+          onClick={handleToggleRawMode}
+          title={
+            rawMode
+              ? 'Voltar para visualização formatada'
+              : 'Editar em Markdown cru'
+          }
+          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-colors shrink-0 ${
+            rawMode
+              ? 'bg-accent text-white border-accent shadow-sm'
+              : 'bg-surface-elevated border-line-subtle text-content-secondary hover:bg-surface-hover hover:text-content-primary'
+          }`}
+        >
+          {rawMode ? (
+            <>
+              <Eye className="w-3.5 h-3.5" />
+              Visual
+            </>
+          ) : (
+            <>
+              <FileCode2 className="w-3.5 h-3.5" />
+              Markdown cru
+            </>
+          )}
+        </button>
       </div>
 
-      {/* Continuous Unified WYSIWYG Document Surface */}
-      <div className="flex-1 overflow-y-auto px-8 py-6">
-        <div
-          ref={editorRef}
-          contentEditable
-          suppressContentEditableWarning
-          onInput={syncMarkdown}
-          onKeyDown={handleKeyDown}
-          onMouseDown={handleEditorMouseDown}
-          onContextMenu={handleEditorContextMenu}
-          onPaste={(e) => void handlePaste(e)}
-          onDrop={(e) => void handleDrop(e)}
-          onClick={handleEditorClick}
-          data-placeholder="Comece a escrever... Use # + Espaço para títulos, --- + Enter para divisão, Ctrl+V para colar imagens ou [] + Espaço para checklists."
-          className="chronos-prose max-w-3xl mx-auto min-h-[70vh] pb-24 select-text"
-        />
-      </div>
+      {/* Editor Surface: Raw Markdown OR Continuous Unified WYSIWYG */}
+      {rawMode ? (
+        <div className="flex-1 min-h-0 flex flex-col px-8 py-6 overflow-hidden">
+          <div className="max-w-3xl w-full mx-auto flex-1 min-h-0 flex flex-col">
+            <div className="text-[11px] text-content-muted mb-2 flex items-center justify-between">
+              <span>Modo Markdown cru — edite o texto fonte diretamente.</span>
+              <span>Alterações são salvas automaticamente</span>
+            </div>
+            <textarea
+              value={content}
+              onChange={(e) => onChange(e.target.value)}
+              spellCheck={false}
+              placeholder="# Título da nota..."
+              className="flex-1 w-full p-4 rounded-xl bg-surface-subtle border border-line-subtle font-mono text-xs leading-relaxed text-content-primary placeholder:text-content-muted focus:outline-none focus:border-accent resize-none select-text"
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto px-8 py-6">
+          <div
+            ref={editorRef}
+            contentEditable
+            suppressContentEditableWarning
+            onInput={syncMarkdown}
+            onKeyDown={handleKeyDown}
+            onMouseDown={handleEditorMouseDown}
+            onContextMenu={handleEditorContextMenu}
+            onPaste={(e) => void handlePaste(e)}
+            onDrop={(e) => void handleDrop(e)}
+            onClick={handleEditorClick}
+            data-placeholder="Comece a escrever... Use # + Espaço para títulos, --- + Enter para divisão, Ctrl+V para colar imagens ou [] + Espaço para checklists."
+            className="chronos-prose max-w-3xl mx-auto min-h-[70vh] pb-24 select-text"
+          />
+        </div>
+      )}
 
       {/* Right-Click Context Menu for Images (Resize & Delete) */}
       {imageContextMenu && (

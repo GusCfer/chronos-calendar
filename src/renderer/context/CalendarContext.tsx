@@ -7,6 +7,7 @@ import type {
   CalendarViewType,
   CreateCalendarInput,
   CreateEventInput,
+  GlobalTodoTask,
   ProjectsState,
   SyncStatus,
   ThemeMode,
@@ -32,6 +33,8 @@ interface CalendarContextValue {
   syncStatus: SyncStatus;
   projectsState: ProjectsState;
   updateProjectsState: (next: ProjectsState) => void;
+  todos: GlobalTodoTask[];
+  updateTodos: (next: GlobalTodoTask[]) => void;
   activeView: CalendarViewType;
   anchorDate: Date;
   searchQuery: string;
@@ -52,6 +55,7 @@ interface CalendarContextValue {
   setTheme: (theme: ThemeMode) => Promise<void>;
   saveGoogleCredentials: (clientId: string, clientSecret: string) => Promise<void>;
   importGoogleCredentialsFile: () => Promise<{ ok: boolean; cancelled?: boolean; error?: string }>;
+  importGoogleCredentialsText: (rawJson: string) => Promise<{ ok: boolean; error?: string }>;
   connectGoogle: () => Promise<{ ok: boolean; email?: string; error?: string }>;
   disconnectGoogle: () => Promise<void>;
   syncNow: () => Promise<SyncStatus>;
@@ -105,7 +109,9 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     todoCategories: [],
     todoItems: [],
   });
+  const [todos, setTodos] = useState<GlobalTodoTask[]>([]);
   const projectsSaveTimer = useRef<number | null>(null);
+  const todosSaveTimer = useRef<number | null>(null);
   const [activeView, setActiveViewState] = useState<CalendarViewType>('week');
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
   const [searchQuery, setSearchQuery] = useState('');
@@ -142,6 +148,9 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setSyncStatus(data.syncStatus);
         if (data.projectsState) {
           setProjectsState(data.projectsState);
+        }
+        if (Array.isArray(data.todos)) {
+          setTodos(data.todos);
         }
         setActiveViewState(data.settings.defaultView || 'week');
         setLoading(false);
@@ -269,6 +278,15 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return res;
   }, []);
 
+  const importGoogleCredentialsText = useCallback(async (rawJson: string) => {
+    const res = await chronosClient.google.importCredentialsText(rawJson);
+    if (res.ok) {
+      const fresh = await chronosClient.bootstrap();
+      setSettings(fresh.settings);
+    }
+    return res;
+  }, []);
+
   const connectGoogle = useCallback(async () => {
     const res = await chronosClient.google.connect();
     const fresh = await chronosClient.bootstrap();
@@ -308,6 +326,16 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }, 180);
   }, []);
 
+  const updateTodos = useCallback((next: GlobalTodoTask[]) => {
+    setTodos(next);
+    if (todosSaveTimer.current !== null) {
+      window.clearTimeout(todosSaveTimer.current);
+    }
+    todosSaveTimer.current = window.setTimeout(() => {
+      void chronosClient.todos.saveAll(next);
+    }, 120);
+  }, []);
+
   const visibleEvents = useMemo(() => {
     const visibleCalIds = new Set(calendars.filter((c) => c.visible).map((c) => c.id));
     const q = searchQuery.trim().toLowerCase();
@@ -333,6 +361,8 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       syncStatus,
       projectsState,
       updateProjectsState,
+      todos,
+      updateTodos,
       activeView,
       anchorDate,
       searchQuery,
@@ -353,6 +383,7 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setTheme,
       saveGoogleCredentials,
       importGoogleCredentialsFile,
+      importGoogleCredentialsText,
       connectGoogle,
       disconnectGoogle,
       syncNow,
@@ -367,6 +398,8 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       syncStatus,
       projectsState,
       updateProjectsState,
+      todos,
+      updateTodos,
       activeView,
       anchorDate,
       searchQuery,
@@ -385,6 +418,7 @@ export const CalendarProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setTheme,
       saveGoogleCredentials,
       importGoogleCredentialsFile,
+      importGoogleCredentialsText,
       connectGoogle,
       disconnectGoogle,
       syncNow,

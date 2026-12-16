@@ -151,35 +151,25 @@ export interface UpdateEventInput {
   metadata?: Record<string, unknown>;
 }
 
+export interface GlobalTodoTask {
+  id: string;
+  title: string;
+  description?: string;
+  priority: 'low' | 'medium' | 'high';
+  completed: boolean;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
 export interface AppBootstrapData {
   calendars: CalendarAgenda[];
   events: CalendarEvent[];
   settings: AppSettings;
   syncStatus: SyncStatus;
   projectsState: ProjectsState;
-}
-
-export interface TerminalCreateInput {
-  shell?: 'powershell' | 'cmd';
-  cwd?: string;
-}
-
-export interface TerminalSessionInfo {
-  id: string;
-  shell: 'powershell' | 'cmd';
-  cwd: string;
-  pid?: number;
-}
-
-export interface TerminalOutputEvent {
-  id: string;
-  data: string;
-  stream: 'stdout' | 'stderr' | 'system';
-}
-
-export interface TerminalExitEvent {
-  id: string;
-  code: number | null;
+  todos: GlobalTodoTask[];
 }
 
 export interface ChronosAPI {
@@ -203,6 +193,7 @@ export interface ChronosAPI {
   google: {
     saveCredentials: (clientId: string, clientSecret: string) => Promise<AppSettings>;
     importCredentialsFile: () => Promise<{ ok: boolean; cancelled?: boolean; error?: string }>;
+    importCredentialsText: (rawJson: string) => Promise<{ ok: boolean; error?: string }>;
     connect: () => Promise<{ ok: boolean; email?: string; error?: string }>;
     disconnect: () => Promise<{ ok: boolean }>;
     syncNow: () => Promise<SyncStatus>;
@@ -220,14 +211,9 @@ export interface ChronosAPI {
     getState: () => Promise<ProjectsState>;
     saveState: (next: ProjectsState) => Promise<ProjectsState>;
   };
-  terminals: {
-    create: (input?: TerminalCreateInput) => Promise<TerminalSessionInfo>;
-    write: (id: string, input: string) => Promise<{ ok: boolean }>;
-    interrupt: (id: string) => Promise<{ ok: boolean }>;
-    kill: (id: string) => Promise<{ ok: boolean }>;
-    pickDirectory: () => Promise<{ canceled: boolean; path?: string }>;
-    onOutput: (cb: (ev: TerminalOutputEvent) => void) => () => void;
-    onExit: (cb: (ev: TerminalExitEvent) => void) => () => void;
+  todos: {
+    list: () => Promise<GlobalTodoTask[]>;
+    saveAll: (todos: GlobalTodoTask[]) => Promise<GlobalTodoTask[]>;
   };
   system: {
     openExternal: (url: string) => Promise<void>;

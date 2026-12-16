@@ -12,7 +12,7 @@ import { CalendarModal } from '@renderer/components/CalendarModal';
 import { SettingsModal, type SettingsTab } from '@renderer/components/SettingsModal';
 import { ToastContainer } from '@renderer/components/ToastContainer';
 import { ProjectsWorkspace } from '@renderer/modules/projects/ProjectsWorkspace';
-import { TerminalsWorkspace } from '@renderer/modules/terminals/TerminalsWorkspace';
+import { TodoWorkspace } from '@renderer/modules/todos/TodoWorkspace';
 
 const CalendarShell: React.FC = () => {
   const {
@@ -28,15 +28,15 @@ const CalendarShell: React.FC = () => {
     updateEvent,
     projectsState,
     updateProjectsState,
+    todos,
+    updateTodos,
   } = useCalendar();
 
-  const [appSection, setAppSection] = useState<'calendar' | 'projects' | 'terminals'>('calendar');
-  const [terminalsMounted, setTerminalsMounted] = useState(false);
+  const [appSection, setAppSection] = useState<'calendar' | 'projects' | 'todos'>('calendar');
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const handleChangeAppSection = useCallback(
-    (section: 'calendar' | 'projects' | 'terminals') => {
-      if (section === 'terminals') setTerminalsMounted(true);
+    (section: 'calendar' | 'projects' | 'todos') => {
       setAppSection(section);
     },
     []
@@ -191,17 +191,12 @@ const CalendarShell: React.FC = () => {
           />
         )}
 
-        {/* Keep TerminalsWorkspace mounted once opened so running shells persist across tab switches */}
-        {terminalsMounted && (
-          <div
-            className={
-              appSection === 'terminals'
-                ? 'flex-1 min-w-0 min-h-0 flex'
-                : 'hidden'
-            }
-          >
-            <TerminalsWorkspace />
-          </div>
+        {appSection === 'todos' && (
+          <TodoWorkspace
+            todos={todos}
+            weekStartsOn={settings.weekStartsOn}
+            onChangeTodos={updateTodos}
+          />
         )}
 
         {appSection === 'calendar' && (

@@ -17,8 +17,8 @@ import type {
   AppSettings,
   CreateCalendarInput,
   CreateEventInput,
+  GlobalTodoTask,
   ProjectsState,
-  TerminalCreateInput,
   UpdateCalendarInput,
   UpdateCheckResult,
   UpdateEventInput,
@@ -27,7 +27,6 @@ import { JsonFileStorage } from './storage/StorageAdapter';
 import { GoogleCalendarProvider } from './sync/GoogleCalendarProvider';
 import { saveBundledGoogleJson } from './sync/googleOAuthConfig';
 import { NotificationScheduler } from './notifications/NotificationScheduler';
-import { TerminalManager } from './terminal/TerminalManager';
 
 const isDevMode =
   process.argv.includes('--dev') || Boolean(process.env.VITE_DEV_SERVER_URL);
@@ -41,7 +40,6 @@ let autoSyncTimer: NodeJS.Timeout | null = null;
 let storage: JsonFileStorage;
 let googleProvider: GoogleCalendarProvider;
 let notificationScheduler: NotificationScheduler;
-let terminalManager: TerminalManager;
 let trayShortcutRegistered = false;
 
 // Required on Windows for native desktop notifications to show app name cleanly
@@ -75,6 +73,7 @@ function buildBootstrapData(): AppBootstrapData {
     settings: getPublicSettings(),
     syncStatus: googleProvider.getStatus(),
     projectsState: storage.getProjectsState(),
+    todos: storage.getTodos(),
   };
 }
 
@@ -98,6 +97,7 @@ function toggleWindowVisibility(): void {
     }
     mainWindow.show();
     mainWindow.focus();
+    mainWindow.webContents.focus();
   }
 }
 
@@ -227,6 +227,12 @@ function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: false,
     },
+  });
+
+  win.on('focus', () => {
+    if (!win.isDestroyed()) {
+      win.webContents.focus();
+    }
   });
 
   win.on('close', (e) => {
@@ -360,6 +366,14 @@ function registerIpcHandlers(): void {
     }
   });
 
+  ipcMain.handle('chronos:google:importCredentialsText', (_e, rawJson: string) => {
+    const saved = saveBundledGoogleJson(rawJson);
+    if (saved.ok) {
+      sendToRenderer('chronos:sync:dataUpdated', buildBootstrapData());
+    }
+    return saved;
+  });
+
   ipcMain.handle('chronos:google:connect', async () => {
     return googleProvider.connect();
   });
@@ -387,28 +401,10 @@ function registerIpcHandlers(): void {
     return storage.saveProjectsState(next);
   });
 
-  // Terminals Module
-  ipcMain.handle('chronos:terminals:create', (_e, input?: TerminalCreateInput) => {
-    return terminalManager.create(input);
-  });
-  ipcMain.handle('chronos:terminals:write', (_e, id: string, data: string) => {
-    return { ok: terminalManager.write(id, data) };
-  });
-  ipcMain.handle('chronos:terminals:interrupt', (_e, id: string) => {
-    return { ok: terminalManager.interrupt(id) };
-  });
-  ipcMain.handle('chronos:terminals:kill', (_e, id: string) => {
-    return { ok: terminalManager.kill(id) };
-  });
-  ipcMain.handle('chronos:terminals:pickDirectory', async () => {
-    const res = await dialog.showOpenDialog(mainWindow!, {
-      title: 'Selecionar pasta inicial do terminal',
-      properties: ['openDirectory'],
-    });
-    if (res.canceled || res.filePaths.length === 0) {
-      return { canceled: true };
-    }
-    return { canceled: false, path: res.filePaths[0] };
+  // Todos Module
+  ipcMain.handle('chronos:todos:list', () => storage.getTodos());
+  ipcMain.handle('chronos:todos:saveAll', (_e, todos: GlobalTodoTask[]) => {
+    return storage.saveTodos(todos);
   });
 
   // System & Auto-update check via GitHub Releases
@@ -489,13 +485,9 @@ app.whenReady().then(() => {
       if (mainWindow) {
         mainWindow.show();
         mainWindow.focus();
+        mainWindow.webContents.focus();
       }
     }
-  );
-
-  terminalManager = new TerminalManager(
-    (ev) => sendToRenderer('chronos:terminals:output', ev),
-    (ev) => sendToRenderer('chronos:terminals:exit', ev)
   );
 
   registerIpcHandlers();
@@ -522,7 +514,6 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   isQuitting = true;
   globalShortcut.unregisterAll();
-  terminalManager?.killAll();
   notificationScheduler?.stop();
   if (autoSyncTimer) {
     clearInterval(autoSyncTimer);

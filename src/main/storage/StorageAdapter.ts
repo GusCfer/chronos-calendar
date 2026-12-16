@@ -8,6 +8,7 @@ import type {
   CalendarEvent,
   CreateCalendarInput,
   CreateEventInput,
+  GlobalTodoTask,
   GoogleTokens,
   ProjectsState,
   UpdateCalendarInput,
@@ -20,6 +21,7 @@ export interface DatabaseSchema {
   events: CalendarEvent[];
   settings: AppSettings;
   projectsState: ProjectsState;
+  todos: GlobalTodoTask[];
 }
 
 export interface StorageAdapter {
@@ -50,6 +52,9 @@ export interface StorageAdapter {
 
   getProjectsState(): ProjectsState;
   saveProjectsState(state: ProjectsState): ProjectsState;
+
+  getTodos(): GlobalTodoTask[];
+  saveTodos(todos: GlobalTodoTask[]): GlobalTodoTask[];
 }
 
 function createDefaultSettings(): AppSettings {
@@ -252,11 +257,12 @@ function createSeedData(): DatabaseSchema {
   ];
 
   return {
-    version: 2,
+    version: 3,
     calendars,
     events,
     settings: createDefaultSettings(),
     projectsState: createDefaultProjectsState(),
+    todos: [],
   };
 }
 
@@ -320,11 +326,12 @@ export class JsonFileStorage implements StorageAdapter {
         : defaultProjects;
 
       return {
-        version: Math.max(2, parsed.version ?? 1),
+        version: Math.max(3, parsed.version ?? 1),
         calendars: Array.isArray(parsed.calendars) ? parsed.calendars : [],
         events: Array.isArray(parsed.events) ? parsed.events : [],
         settings: mergedSettings,
         projectsState,
+        todos: Array.isArray(parsed.todos) ? parsed.todos : [],
       };
     } catch {
       const backup = `${this.dataFile}.corrupted.${Date.now()}`;
@@ -709,5 +716,15 @@ export class JsonFileStorage implements StorageAdapter {
     this.db.projectsState = state;
     this.persist();
     return this.db.projectsState;
+  }
+
+  getTodos(): GlobalTodoTask[] {
+    return this.db.todos;
+  }
+
+  saveTodos(todos: GlobalTodoTask[]): GlobalTodoTask[] {
+    this.db.todos = todos;
+    this.persist();
+    return this.db.todos;
   }
 }
